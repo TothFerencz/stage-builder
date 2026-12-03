@@ -1,0 +1,250 @@
+import type { Graphics } from "pixi.js";
+import { hexToNum, scaleColor } from "@/lib/fx";
+import { CM } from "@/lib/geometry";
+import type { StageObject, View2D } from "@/lib/types";
+
+/** Pivot of a fixture head (local cm) and the lens distance from the pivot. */
+export function headInfo(o: StageObject, view: View2D) {
+  const w = o.w * CM;
+  const h = (view === "front" ? o.h : o.d) * CM;
+  if (view === "top") return { px: 0, py: 0, lens: Math.min(w, h) * 0.4 };
+  switch (o.light?.kind) {
+    case "moving":
+      return { px: 0, py: h * 0.12, lens: Math.min(w, h) * 0.42 };
+    case "wash":
+      return { px: 0, py: h * 0.1, lens: Math.min(w, h) * 0.42 };
+    case "spot":
+      return { px: 0, py: -h * 0.22, lens: h * 0.55 };
+    case "par":
+      return { px: 0, py: -h * 0.1, lens: h * 0.45 };
+    default:
+      return { px: 0, py: 0, lens: 0 };
+  }
+}
+
+function truss(g: Graphics, w: number, h: number, color: number) {
+  const horiz = w >= h;
+  const L = horiz ? w : h;
+  const S = horiz ? h : w;
+  const t = Math.max(2, S * 0.1);
+  const inset = t / 2 + 1;
+  // coordinate swap helper
+  const P = (a: number, b: number): [number, number] => (horiz ? [a, b] : [b, a]);
+  const line = (a1: number, b1: number, a2: number, b2: number, width: number) => {
+    g.moveTo(...P(a1, b1)).lineTo(...P(a2, b2));
+    g.stroke({ width, color, alpha: 1, cap: "round" });
+  };
+  const half = S / 2 - inset;
+  const step = Math.max(S, 10);
+  const n = Math.max(1, Math.round(L / step));
+  const st = L / n;
+  for (let i = 0; i < n; i++) {
+    const a = -L / 2 + i * st;
+    line(a, -half, a + st / 2, half, t * 0.55);
+    line(a + st / 2, half, a + st, -half, t * 0.55);
+  }
+  line(-L / 2, -half, L / 2, -half, t);
+  line(-L / 2, half, L / 2, half, t);
+  line(-L / 2, -half, -L / 2, half, t);
+  line(L / 2, -half, L / 2, half, t);
+}
+
+/** Draws the static body in local cm coordinates (centered). */
+export function drawBody(g: Graphics, o: StageObject, view: View2D) {
+  g.clear();
+  const w = o.w * CM;
+  const h = (view === "front" ? o.h : o.d) * CM;
+  const col = hexToNum(o.color);
+  const x0 = -w / 2;
+  const y0 = -h / 2;
+
+  switch (o.type) {
+    case "stage":
+    case "riser": {
+      g.rect(x0, y0, w, h).fill(col);
+      if (view === "front") {
+        const top = Math.min(8, h * 0.15);
+        g.rect(x0, y0, w, top).fill(scaleColor(col, 1.8));
+        for (let x = x0 + 20; x < w / 2; x += 22) {
+          g.moveTo(x, y0 + top).lineTo(x, h / 2);
+        }
+        g.stroke({ width: 2, color: 0x000000, alpha: 0.35 });
+      } else {
+        for (let y = y0 + 50; y < h / 2; y += 50) g.moveTo(x0, y).lineTo(w / 2, y);
+        g.stroke({ width: 1.5, color: 0x000000, alpha: 0.35 });
+        for (let x = x0 + 100; x < w / 2 - 1; x += 100) g.moveTo(x, y0).lineTo(x, h / 2);
+        g.stroke({ width: 1.5, color: 0x000000, alpha: 0.2 });
+      }
+      g.rect(x0, y0, w, h).stroke({ width: 2, color: scaleColor(col, 2.2), alpha: 0.8 });
+      break;
+    }
+    case "truss":
+    case "truss-tower": {
+      if (view === "top" && o.type === "truss-tower") {
+        g.rect(x0, y0, w, h).stroke({ width: 3, color: col });
+        g.moveTo(x0, y0).lineTo(w / 2, h / 2).moveTo(w / 2, y0).lineTo(x0, h / 2).stroke({ width: 2, color: col });
+      } else {
+        truss(g, w, h, col);
+      }
+      break;
+    }
+    case "speaker": {
+      g.roundRect(x0, y0, w, h, 3).fill(col).stroke({ width: 2, color: 0x3a3a44 });
+      if (view === "front") {
+        const r = Math.min(w, h) * 0.3;
+        g.circle(0, h * 0.14, r).fill(0x0a0a0c).stroke({ width: 2, color: 0x55555f });
+        g.circle(0, h * 0.14, r * 0.35).fill(0x2a2a30);
+        g.roundRect(-w * 0.3, y0 + h * 0.08, w * 0.6, h * 0.16, 3).fill(0x0a0a0c).stroke({ width: 1.5, color: 0x55555f });
+      } else {
+        g.rect(x0, h / 2 - 4, w, 4).fill(0x6b6b78);
+      }
+      break;
+    }
+    case "line-array": {
+      if (view === "front") {
+        const n = Math.max(1, Math.round(o.h / 0.35));
+        const bh = h / n;
+        g.rect(x0 - 4, y0 - 6, w + 8, 6).fill(0x55555f);
+        for (let i = 0; i < n; i++) {
+          const y = y0 + i * bh;
+          // slight curve: each box further down tilts more inwards
+          const inset = (i / n) * (i / n) * w * 0.08;
+          g.roundRect(x0 + inset, y + 1, w - inset * 2, bh - 2, 3).fill(i % 2 ? col : scaleColor(col, 1.25));
+          g.rect(-w * 0.32, y + bh * 0.35, w * 0.64, bh * 0.3).fill(0x070708);
+          g.rect(x0 + inset, y + 1, w - inset * 2, bh - 2).stroke({ width: 1.5, color: 0x3c3c46 });
+        }
+      } else {
+        g.rect(x0, y0, w, h).fill(col).stroke({ width: 2, color: 0x3c3c46 });
+        g.rect(x0, h / 2 - 4, w, 4).fill(0x6b6b78);
+      }
+      break;
+    }
+    case "sub": {
+      g.roundRect(x0, y0, w, h, 3).fill(col).stroke({ width: 2, color: 0x34343e });
+      if (view === "front") {
+        const n = w > h * 1.5 ? 2 : 1;
+        const r = Math.min(w / n, h) * 0.38;
+        for (let i = 0; i < n; i++) {
+          const cx = x0 + (w / n) * (i + 0.5);
+          g.circle(cx, 0, r).fill(0x08080a).stroke({ width: 2.5, color: 0x4a4a54 });
+          g.circle(cx, 0, r * 0.3).fill(0x1f1f25);
+        }
+      } else {
+        g.rect(x0, h / 2 - 4, w, 4).fill(0x6b6b78);
+      }
+      break;
+    }
+    case "ledwall": {
+      g.rect(x0 - 3, y0 - 3, w + 6, h + 6).fill(0x09090c).stroke({ width: 3, color: 0x2e2e38 });
+      break;
+    }
+    case "moving-head":
+    case "wash": {
+      if (view === "front") {
+        g.roundRect(x0, y0, w, h * 0.24, 4).fill(col).stroke({ width: 1.5, color: 0x45454f });
+        const hi = headInfo(o, view);
+        const r = Math.min(w, h) * 0.42;
+        g.moveTo(-r - 3, y0 + h * 0.24).lineTo(-r - 3, hi.py).moveTo(r + 3, y0 + h * 0.24).lineTo(r + 3, hi.py);
+        g.stroke({ width: Math.max(3, w * 0.08), color: scaleColor(col, 1.6) });
+      } else {
+        g.roundRect(x0, y0, w, h, 6).fill(col).stroke({ width: 1.5, color: 0x45454f });
+      }
+      break;
+    }
+    case "spot":
+    case "par": {
+      if (view === "front") {
+        g.rect(-w * 0.15, y0, w * 0.3, h * 0.12).fill(0x55555f);
+      } else {
+        g.roundRect(x0, y0, w, h, 4).fill(scaleColor(col, 0.8));
+      }
+      break;
+    }
+    case "ledbar": {
+      g.roundRect(x0, y0, w, h, 2).fill(col).stroke({ width: 1.5, color: 0x45454f });
+      break;
+    }
+    case "booth": {
+      if (view === "front") {
+        g.rect(x0 - 6, y0, w + 12, Math.max(4, h * 0.07)).fill(scaleColor(col, 2.2));
+        g.rect(x0, y0 + h * 0.07, w, h * 0.93).fill(col).stroke({ width: 1.5, color: 0x3a3a46 });
+        g.rect(x0 + w * 0.08, y0 + h * 0.3, w * 0.84, h * 0.06).fill({ color: 0x22d3ee, alpha: 0.55 });
+        // mixer on the desk
+        g.rect(-w * 0.3, y0 - 6, w * 0.6, 6).fill(0x2c2c36);
+        g.circle(-w * 0.2, y0 - 7, 5).fill(0x111114).circle(w * 0.2, y0 - 7, 5).fill(0x111114);
+      } else {
+        g.rect(x0, y0, w, h).fill(col).stroke({ width: 1.5, color: 0x3a3a46 });
+        g.circle(-w * 0.28, 0, h * 0.28).fill(0x0c0c10).circle(w * 0.28, 0, h * 0.28).fill(0x0c0c10);
+        g.rect(-w * 0.12, -h * 0.3, w * 0.24, h * 0.6).fill(0x2c2c36);
+      }
+      break;
+    }
+    case "confetti":
+    case "co2":
+    case "fog":
+    case "spark":
+    case "flame": {
+      const accent = { confetti: 0xe879f9, co2: 0x7dd3fc, fog: 0xa5b4fc, spark: 0xfbbf24, flame: 0xf97316 }[o.type];
+      if (view === "front") {
+        if (o.type === "confetti") {
+          const ang = ((o.sfx?.angle ?? 0) * Math.PI) / 180;
+          g.rect(x0, h * 0.1, w, h * 0.4).fill(col).stroke({ width: 1.5, color: 0x45454f });
+          const tw = w * 0.42;
+          const L = h * 0.85;
+          const s0 = Math.sin(ang);
+          const c0 = Math.cos(ang);
+          const P = (lx: number, ly: number) => [lx * c0 - ly * s0, lx * s0 + ly * c0 + h * 0.15];
+          g.poly([...P(-tw / 2, 0), ...P(tw / 2, 0), ...P(tw / 2, -L), ...P(-tw / 2, -L)]).fill(0x3c3c48).stroke({ width: 1.5, color: accent, alpha: 0.7 });
+        } else if (o.type === "fog") {
+          g.roundRect(x0, y0, w, h, 4).fill(col).stroke({ width: 1.5, color: 0x45454f });
+          g.circle(0, 0, Math.min(w, h) * 0.22).fill(0x0b0b0e).stroke({ width: 2, color: accent, alpha: 0.7 });
+        } else {
+          g.roundRect(x0, y0 + h * 0.25, w, h * 0.75, 3).fill(col).stroke({ width: 1.5, color: 0x45454f });
+          g.rect(-w * 0.16, y0, w * 0.32, h * 0.3).fill(0x55555f);
+          g.rect(x0 + 3, y0 + h * 0.55, w - 6, 3).fill({ color: accent, alpha: 0.8 });
+        }
+      } else {
+        g.roundRect(x0, y0, w, h, 4).fill(col).stroke({ width: 1.5, color: 0x45454f });
+        g.circle(0, 0, Math.min(w, h) * 0.25).fill({ color: accent, alpha: 0.6 });
+      }
+      break;
+    }
+  }
+}
+
+/** Moving fixture head – drawn pointing down (+y), with the pivot at the origin. */
+export function drawHead(g: Graphics, o: StageObject, view: View2D) {
+  g.clear();
+  const w = o.w * CM;
+  const h = (view === "front" ? o.h : o.d) * CM;
+  const col = hexToNum(o.color);
+  const kind = o.light?.kind;
+  if (kind === "bar" || !kind) return;
+  if (view === "top") {
+    const r = Math.min(w, h) * 0.32;
+    g.roundRect(-r, -r * 0.6, r * 2, r * 1.9, r * 0.4).fill(scaleColor(col, 1.3)).stroke({ width: 1.5, color: 0x60606c });
+    g.rect(-r * 0.75, r * 1.1, r * 1.5, r * 0.25).fill(0x9a9aa8);
+    return;
+  }
+  switch (kind) {
+    case "moving":
+    case "wash": {
+      const r = Math.min(w, h) * 0.42;
+      g.roundRect(-r, -r, r * 2, r * 2.05, r * (kind === "wash" ? 0.9 : 0.45)).fill(scaleColor(col, 1.3)).stroke({ width: 1.5, color: 0x60606c });
+      g.ellipse(0, r * 0.98, r * 0.72, r * 0.16).fill(0x9a9aa8);
+      break;
+    }
+    case "spot": {
+      g.roundRect(-w * 0.3, -h * 0.12, w * 0.6, h * 0.62, 5).fill(scaleColor(col, 1.3)).stroke({ width: 1.5, color: 0x60606c });
+      g.roundRect(-w * 0.2, h * 0.46, w * 0.4, h * 0.1, 2).fill(0x9a9aa8);
+      g.moveTo(-w * 0.45, 0).lineTo(w * 0.45, 0).stroke({ width: 3, color: 0x55555f });
+      break;
+    }
+    case "par": {
+      g.roundRect(-w * 0.42, -h * 0.3, w * 0.84, h * 0.72, 6).fill(scaleColor(col, 1.3)).stroke({ width: 1.5, color: 0x60606c });
+      g.ellipse(0, h * 0.43, w * 0.38, h * 0.06).fill(0x9a9aa8);
+      g.moveTo(-w * 0.5, 0).lineTo(-w * 0.5, -h * 0.4).lineTo(w * 0.5, -h * 0.4).lineTo(w * 0.5, 0).stroke({ width: 3, color: 0x55555f });
+      break;
+    }
+  }
+}
