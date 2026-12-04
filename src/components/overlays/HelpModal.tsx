@@ -4,7 +4,9 @@ import { GraduationCap, Keyboard, X } from "lucide-react";
 import { FEATURES } from "@/lib/features";
 import { Btn, Kbd } from "../ui";
 
-const ROWS: [string, string, string][] = [
+type HelpRow = [section: string, shortcut: string, description: string];
+
+const ROWS: HelpRow[] = [
   ["Cues", "0–9", "Play cues 1–10 (preset cue order)"],
   ["Cues", "⇧ + any key", "Play a cue assigned to that shifted key"],
   ["Cues", "Cue key button", "Assign / clear a cue shortcut in the Cues panel"],
@@ -25,12 +27,12 @@ const ROWS: [string, string, string][] = [
         ["Console", "⇧ + P", "Open LED / video console"],
         ["Console", "V", "3D viewpoint: free → stage → crowd → FOH desk"],
         ["Console", "FOH viewpoint", "Click / drag the console: faders, flash, cue keys, GO, B.O."],
-      ] as [string, string][])
+      ] as HelpRow[])
     : FEATURES.walk
       ? ([
         ["Editor", "V", "Walk the stage (first person)"],
         ["Editor", "W A S D · ⇧ · Space", "Walk · run · jump (walk mode)"],
-        ] as [string, string][])
+        ] as HelpRow[])
       : []),
   ["Editor", "] · [", "Collapse side panel · cue rail"],
   ["Editor", "F", "Fit all"],
