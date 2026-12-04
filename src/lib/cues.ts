@@ -73,6 +73,7 @@ export function playCueAt(pos: number): Cue | null {
 /** Human readable key code. */
 export function keyLabel(code: string | null): string {
   if (!code) return "–";
+  if (code.startsWith("Shift+")) return `⇧ + ${keyLabel(code.slice(6))}`;
   if (code.startsWith("Digit")) return code.slice(5);
   if (code.startsWith("Key")) return code.slice(3);
   if (code.startsWith("Numpad")) return "Num" + code.slice(6);

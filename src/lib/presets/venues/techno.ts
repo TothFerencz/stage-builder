@@ -1,6 +1,6 @@
-import { aimAt, builder, cue, inGroup, sfxIs, type PresetResult } from "../builder";
+import { laserRow, aimAt, builder, type Venue } from "../builder";
 
-export function techno(): PresetResult {
+export function techno(): Venue {
   const { objs, add, row } = builder();
   const H = 1;
   add("stage", 0, 0, 0, { w: 10, d: 5, h: H, color: "#1a1a1f", name: "Warehouse stage" });
@@ -26,12 +26,8 @@ export function techno(): PresetResult {
     add("speaker", x, 2, 1.2, { w: 0.9, h: 1.6, name: "Stack" });
   });
   [-2, 2].forEach((x) => add("co2", x, 2.2, H, { sfx: { group: "1" } }));
-  [-4, 4].forEach((x) => add("fog", x, -2.3, H, { sfx: { power: 0.9, on: true } }));
-  const cues = [
-    cue(objs, "Dark groove", "Digit1", "#06b6d4", 1, (o) => (inGroup(o, "C") ? { intensity: 0.6 } : inGroup(o, "D") ? { intensity: 0.5 } : null), { dimmerFx: "wave", haze: 0.9 }),
-    cue(objs, "Beam tunnel", "Digit2", "#ffffff", 0.3, (o) => (inGroup(o, "A") ? {} : inGroup(o, "C") ? { intensity: 0.4 } : null), { movement: "cross", speed: 1.1 }),
-    cue(objs, "Strobe wall", "Digit3", "#f8fafc", 0, (o) => (inGroup(o, "B") ? {} : null), { strobe: true, strobeRate: 16 }),
-    cue(objs, "Drop", "Digit4", "#dc2626", 0, () => ({ intensity: 1 }), { dimmerFx: "sparkle", movement: "random", speed: 1.3 }, (o) => sfxIs(o, "co2")),
-  ];
-  return { objects: objs, fx: { haze: 0.85 }, cues };
+  [-4, 4].forEach((x) => add("fog", x, -2.3, H, { sfx: { power: 0.9 } }));
+  laserRow(add, 6, -4.5, 4.5, 2.4, H, "#ef4444", 82);
+  laserRow(add, 4, -7, 7, 4, 5.3, "#22c55e", 65);
+  return { objects: objs, fx: { haze: 0.85 } };
 }

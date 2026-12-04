@@ -92,6 +92,191 @@ const NEON = [0xff2bd6, 0x00f0ff, 0xb6ff00, 0x8b5cff, 0xff6a00];
 
 const smooth = (k: number) => k * k * (3 - 2 * k);
 
+const ONE = { i: 0, n: 1, u: 0.5 };
+
+/** Scratch output of the effect helpers (no per-call allocation). */
+const fxOut = { k: 1, pan: 0, tilt: 0 };
+
+/** Fixture order per effect layer: fixtures running the same layer settings form one spread (sorted by x). */
+const layerCache: { objects: StageObject[] | null; map: Map<string, { i: number; n: number; u: number }> } = { objects: null, map: new Map() };
+
+function layerIndex(objects: StageObject[]) {
+  if (layerCache.objects === objects) return layerCache.map;
+  const buckets = new Map<string, StageObject[]>();
+  for (const o of objects) {
+    const ly = o.light?.layers;
+    if (!ly) continue;
+    for (const slot of ["move", "dim", "color"] as const) {
+      const l = ly[slot];
+      if (!l) continue;
+      const key = `${slot}|${JSON.stringify(l)}`;
+      const b = buckets.get(key);
+      if (b) b.push(o);
+      else buckets.set(key, [o]);
+    }
+  }
+  const map = new Map<string, { i: number; n: number; u: number }>();
+  for (const [key, list] of buckets) {
+    const slot = key.slice(0, key.indexOf("|"));
+    list.sort((a, b) => a.x - b.x || a.y - b.y);
+    list.forEach((o, i) => map.set(`${slot}|${o.id}`, { i, n: list.length, u: list.length > 1 ? i / (list.length - 1) : 0.5 }));
+  }
+  layerCache.objects = objects;
+  layerCache.map = map;
+  return map;
+}
+
+/** Running-light chase: a bright head moving across `n` fixtures. */
+function chaseK(phase: number, i: number, n: number) {
+  if (n < 2) return 1;
+  const k = (((phase - i) % n) + n) % n;
+  return Math.max(0.04, 1 - k / Math.max(1.5, n / 5));
+}
+
+/** Dimmer effect multiplier for fixture `i` of `n` (`u` = position 0..1). */
+export function dimmerK(kind: string, i: number, n: number, u: number, t: number, B: number, real: number): number {
+  const bi = Math.floor(B);
+  const fr = B - bi;
+  switch (kind) {
+    case "pulse":
+      return 0.12 + 0.88 * (0.5 + 0.5 * Math.sin(t * 4));
+    case "wave":
+      return 0.08 + 0.92 * Math.pow(0.5 + 0.5 * Math.sin(t * 4 - u * Math.PI * 2), 2);
+    case "sparkle":
+      return hash2(i, Math.floor(t * 12)) > 0.72 ? 1 : 0.06;
+    case "oddeven":
+      return (Math.floor(t * 2) + i) % 2 ? 1 : 0.04;
+    case "lightning": {
+      const slot = Math.floor(real * 9);
+      return hash2(slot, 3.1) > 0.9 && hash2(slot, i) > 0.3 ? 1 : 0.02;
+    }
+    case "breathe":
+      return 0.05 + 0.95 * Math.pow(0.5 + 0.5 * Math.sin(t * 1.3), 2);
+    case "beat":
+      return 0.05 + 0.95 * Math.exp(-fr * 5);
+    case "ramp":
+      return 0.04 + 0.96 * fr * fr;
+    case "heartbeat": {
+      const p = ((B % 2) + 2) % 2;
+      const k = Math.exp(-p * 9) + (p > 0.3 ? 0.75 * Math.exp(-(p - 0.3) * 9) : 0);
+      return 0.04 + 0.96 * Math.min(1, k);
+    }
+    case "random":
+      return hash2(i, bi) > 0.7 ? 0.08 + 0.92 * Math.exp(-fr * 3) : 0.04;
+    case "pingpong": {
+      const span = Math.max(1, n - 1);
+      const p = (((B * 2) % (span * 2)) + span * 2) % (span * 2);
+      const at = p < span ? p : span * 2 - p;
+      return Math.max(0.04, 1 - Math.abs(i - at) / 1.3);
+    }
+    case "halves":
+      return (bi % 2 === 0) === u < 0.5 ? 0.1 + 0.9 * Math.exp(-fr * 2) : 0.04;
+    case "stack": {
+      const k = ((((bi % 4) + 4) % 4) + 1) / 4;
+      return Math.abs(u - 0.5) * 2 >= 1 - k - 0.001 ? 1 : 0.04;
+    }
+  }
+  return 1;
+}
+
+/** Color effect: returns the color; `out.k` gets an intensity factor (fire flickers). */
+export function colorFx(kind: string, base: number, i: number, u: number, t: number, B: number, colA: number, colB: number, out: { k: number }): number {
+  const bi = Math.floor(B);
+  out.k = 1;
+  switch (kind) {
+    case "colorchase":
+      return CHASE_PALETTE[(Math.floor(t * 2) + i) % CHASE_PALETTE.length];
+    case "twotone":
+      return (Math.floor(t * 1.5) + i) % 2 ? colA : colB;
+    case "fire":
+      out.k = 0.55 + 0.45 * hash2(i + 7, Math.floor(t * 10));
+      return hsl(0.01 + hash2(i, Math.floor(t * 8)) * 0.07, 1, 0.5);
+    case "ocean":
+      return hsl(0.52 + 0.08 * Math.sin(t * 1.5 - u * 4), 0.9, 0.5);
+    case "gradient":
+      return mixColor(colA, colB, 0.5 + 0.5 * Math.sin(t * 1.5 - u * Math.PI * 2));
+    case "beatcolor":
+      return CHASE_PALETTE[((bi % CHASE_PALETTE.length) + CHASE_PALETTE.length) % CHASE_PALETTE.length];
+    case "sunset":
+      return hsl(0.9 + u * 0.18 + 0.03 * Math.sin(t * 0.8), 1, 0.52);
+    case "ice":
+      return hash2(i, Math.floor(t * 10)) > 0.82 ? 0xffffff : hsl(0.53 + 0.04 * Math.sin(t + u * 3), 0.85, 0.62);
+    case "neon":
+      return NEON[Math.floor(hash2(i + 0.5, bi) * NEON.length)];
+    case "aurora":
+      return hsl(0.33 + 0.4 * (0.5 + 0.5 * Math.sin(t * 0.6 + u * 3.2)), 0.9, 0.5);
+  }
+  return base;
+}
+
+/** Pan/tilt offset (deg) of a movement effect, scaled by `size`; written to `out.pan` / `out.tilt`. */
+export function moveFx(kind: string, i: number, u: number, t: number, B: number, size: number, out: { pan: number; tilt: number }) {
+  const w = t * 1.3;
+  const bi = Math.floor(B);
+  const fr = B - bi;
+  let pan = 0;
+  let tilt = 0;
+  switch (kind) {
+    case "sweep":
+      pan = 35 * Math.sin(w);
+      break;
+    case "circle":
+      pan = 24 * Math.sin(w + i * 0.7);
+      tilt = 24 * Math.cos(w + i * 0.7);
+      break;
+    case "fan":
+      pan = 45 * Math.sin(w) * (u * 2 - 1);
+      break;
+    case "ballyhoo":
+      pan = 40 * Math.sin(w * 1.3 + i * 1.7) * Math.cos(w * 0.6 + i);
+      tilt = 22 * Math.sin(w * 0.9 + i * 2.3);
+      break;
+    case "wave":
+      tilt = 26 * Math.sin(w * 1.6 - u * Math.PI * 2);
+      break;
+    case "figure8":
+      pan = 30 * Math.sin(w);
+      tilt = 16 * Math.sin(w * 2);
+      break;
+    case "cross":
+      pan = 40 * Math.sin(w) * (i % 2 ? 1 : -1);
+      break;
+    case "random":
+      pan = 35 * Math.sin(w * (0.7 + hash2(i, 1)) + hash2(i, 2) * 6);
+      tilt = 20 * Math.sin(w * (0.5 + hash2(i, 3)) + hash2(i, 4) * 6);
+      break;
+    case "nod":
+      tilt = 24 * Math.sin(w * 2 + i * 0.4);
+      break;
+    case "spiral": {
+      const r = 6 + 24 * (0.5 + 0.5 * Math.sin(w * 0.3));
+      pan = r * Math.sin(w * 1.6 + i * 0.6);
+      tilt = r * 0.7 * Math.cos(w * 1.6 + i * 0.6);
+      break;
+    }
+    case "snap": {
+      // jumps to a new position on every beat with a short ease
+      const e = smooth(Math.min(1, fr * 4));
+      const p0 = (hash2(i, bi - 1) - 0.5) * 80;
+      const p1 = (hash2(i, bi) - 0.5) * 80;
+      const t0 = (hash2(i + 9, bi - 1) - 0.5) * 40;
+      const t1 = (hash2(i + 9, bi) - 0.5) * 40;
+      pan = p0 + (p1 - p0) * e;
+      tilt = t0 + (t1 - t0) * e;
+      break;
+    }
+    case "converge":
+      pan = (0.5 - u) * 2 * 38 * (0.5 + 0.5 * Math.sin(w));
+      break;
+    case "pendulum":
+      pan = 38 * Math.sin(w - u * 1.8);
+      tilt = 8 * Math.cos(2 * (w - u * 1.8));
+      break;
+  }
+  out.pan = pan * size;
+  out.tilt = tilt * size;
+}
+
 /** Target list cache: filtering and sorting every frame is wasted work while nothing changes. */
 const targetCache: {
   objects: StageObject[] | null;
@@ -137,8 +322,6 @@ export function computeLights(
   const { index: tIndex, n } = targetsFor(layout, fx.target);
   const { t } = clock;
   const B = clock.fxBeat;
-  const bi = Math.floor(B);
-  const fr = B - bi;
   const flash = mix?.flash ?? [];
 
   const strobeOn = (clock.real * fx.strobeRate) % 1 < 0.3;
@@ -158,161 +341,50 @@ export function computeLights(
 
     if (targeted) {
       const u = n > 1 ? i / (n - 1) : 0.5;
-      if (fx.rainbow) color = hsl(t * 0.12 + i / Math.max(n, 1), 1, 0.55);
-      if (fx.chase && n > 1) {
-        const k = (((clock.chase - i) % n) + n) % n;
-        const width = Math.max(1.5, n / 5);
-        intensity *= Math.max(0.04, 1 - k / width);
-      }
-      // dimmer effects
-      switch (fx.dimmerFx) {
-        case "pulse":
-          intensity *= 0.12 + 0.88 * (0.5 + 0.5 * Math.sin(t * 4));
-          break;
-        case "wave":
-          intensity *= 0.08 + 0.92 * Math.pow(0.5 + 0.5 * Math.sin(t * 4 - u * Math.PI * 2), 2);
-          break;
-        case "sparkle":
-          intensity *= hash2(i, Math.floor(t * 12)) > 0.72 ? 1 : 0.06;
-          break;
-        case "oddeven":
-          intensity *= (Math.floor(t * 2) + i) % 2 ? 1 : 0.04;
-          break;
-        case "lightning": {
-          const slot = Math.floor(clock.real * 9);
-          const hit = hash2(slot, 3.1) > 0.9;
-          intensity *= hit && hash2(slot, i) > 0.3 ? 1 : 0.02;
-          break;
-        }
-        case "breathe":
-          intensity *= 0.05 + 0.95 * Math.pow(0.5 + 0.5 * Math.sin(t * 1.3), 2);
-          break;
-        case "beat":
-          intensity *= 0.05 + 0.95 * Math.exp(-fr * 5);
-          break;
-        case "ramp":
-          intensity *= 0.04 + 0.96 * fr * fr;
-          break;
-        case "heartbeat": {
-          const p = B % 2;
-          const k = Math.exp(-p * 9) + (p > 0.3 ? 0.75 * Math.exp(-(p - 0.3) * 9) : 0);
-          intensity *= 0.04 + 0.96 * Math.min(1, k);
-          break;
-        }
-        case "random":
-          intensity *= hash2(i, bi) > 0.7 ? 0.08 + 0.92 * Math.exp(-fr * 3) : 0.04;
-          break;
-        case "pingpong": {
-          const span = Math.max(1, n - 1);
-          const p = (B * 2) % (span * 2);
-          const at = p < span ? p : span * 2 - p;
-          intensity *= Math.max(0.04, 1 - Math.abs(i - at) / 1.3);
-          break;
-        }
-        case "halves":
-          intensity *= (bi % 2 === 0) === u < 0.5 ? 0.1 + 0.9 * Math.exp(-fr * 2) : 0.04;
-          break;
-        case "stack": {
-          const k = ((bi % 4) + 1) / 4;
-          intensity *= Math.abs(u - 0.5) * 2 >= 1 - k - 0.001 ? 1 : 0.04;
-          break;
-        }
-      }
-      // color effects
-      switch (fx.colorFx) {
-        case "colorchase":
-          color = CHASE_PALETTE[(Math.floor(t * 2) + i) % CHASE_PALETTE.length];
-          break;
-        case "twotone":
-          color = hexToNum((Math.floor(t * 1.5) + i) % 2 ? (fx.colorA ?? "#ef4444") : (fx.colorB ?? "#3b82f6"));
-          break;
-        case "fire":
-          color = hsl(0.01 + hash2(i, Math.floor(t * 8)) * 0.07, 1, 0.5);
-          intensity *= 0.55 + 0.45 * hash2(i + 7, Math.floor(t * 10));
-          break;
-        case "ocean":
-          color = hsl(0.52 + 0.08 * Math.sin(t * 1.5 - u * 4), 0.9, 0.5);
-          break;
-        case "gradient":
-          color = mixColor(colA, colB, 0.5 + 0.5 * Math.sin(t * 1.5 - u * Math.PI * 2));
-          break;
-        case "beatcolor":
-          color = CHASE_PALETTE[((bi % CHASE_PALETTE.length) + CHASE_PALETTE.length) % CHASE_PALETTE.length];
-          break;
-        case "sunset":
-          color = hsl(0.9 + u * 0.18 + 0.03 * Math.sin(t * 0.8), 1, 0.52);
-          break;
-        case "ice":
-          color = hash2(i, Math.floor(t * 10)) > 0.82 ? 0xffffff : hsl(0.53 + 0.04 * Math.sin(t + u * 3), 0.85, 0.62);
-          break;
-        case "neon":
-          color = NEON[Math.floor(hash2(i + 0.5, bi) * NEON.length)];
-          break;
-        case "aurora":
-          color = hsl(0.33 + 0.4 * (0.5 + 0.5 * Math.sin(t * 0.6 + u * 3.2)), 0.9, 0.5);
-          break;
+      if (fx.rainbow && !L.layers?.color) color = hsl(t * 0.12 + i / Math.max(n, 1), 1, 0.55);
+      if (fx.chase && n > 1 && !L.layers?.dim) intensity *= chaseK(clock.chase, i, n);
+      if (fx.dimmerFx && fx.dimmerFx !== "none" && !L.layers?.dim) intensity *= dimmerK(fx.dimmerFx, i, n, u, t, B, clock.real);
+      if (fx.colorFx && fx.colorFx !== "none" && !L.layers?.color) {
+        color = colorFx(fx.colorFx, color, i, u, t, B, colA, colB, fxOut);
+        intensity *= fxOut.k;
       }
       if (fx.strobe && !strobeOn) intensity = 0;
       intensity *= audioK;
-      if (L.kind === "moving" && fx.movement !== "none") {
-        const w = t * 1.3;
-        switch (fx.movement) {
-          case "sweep":
-            pan += 35 * Math.sin(w);
-            break;
-          case "circle":
-            pan += 24 * Math.sin(w + i * 0.7);
-            tilt += 24 * Math.cos(w + i * 0.7);
-            break;
-          case "fan":
-            pan += 45 * Math.sin(w) * (u * 2 - 1);
-            break;
-          case "ballyhoo":
-            pan += 40 * Math.sin(w * 1.3 + i * 1.7) * Math.cos(w * 0.6 + i);
-            tilt += 22 * Math.sin(w * 0.9 + i * 2.3);
-            break;
-          case "wave":
-            tilt += 26 * Math.sin(w * 1.6 - u * Math.PI * 2);
-            break;
-          case "figure8":
-            pan += 30 * Math.sin(w);
-            tilt += 16 * Math.sin(w * 2);
-            break;
-          case "cross":
-            pan += 40 * Math.sin(w) * (i % 2 ? 1 : -1);
-            break;
-          case "random":
-            pan += 35 * Math.sin(w * (0.7 + hash2(i, 1)) + hash2(i, 2) * 6);
-            tilt += 20 * Math.sin(w * (0.5 + hash2(i, 3)) + hash2(i, 4) * 6);
-            break;
-          case "nod":
-            tilt += 24 * Math.sin(w * 2 + i * 0.4);
-            break;
-          case "spiral": {
-            const r = 6 + 24 * (0.5 + 0.5 * Math.sin(w * 0.3));
-            pan += r * Math.sin(w * 1.6 + i * 0.6);
-            tilt += r * 0.7 * Math.cos(w * 1.6 + i * 0.6);
-            break;
-          }
-          case "snap": {
-            // jumps to a new position on every beat with a short ease
-            const e = smooth(Math.min(1, fr * 4));
-            const p0 = (hash2(i, bi - 1) - 0.5) * 80;
-            const p1 = (hash2(i, bi) - 0.5) * 80;
-            const t0 = (hash2(i + 9, bi - 1) - 0.5) * 40;
-            const t1 = (hash2(i + 9, bi) - 0.5) * 40;
-            pan += p0 + (p1 - p0) * e;
-            tilt += t0 + (t1 - t0) * e;
-            break;
-          }
-          case "converge":
-            pan += (0.5 - u) * 2 * 38 * (0.5 + 0.5 * Math.sin(w));
-            break;
-          case "pendulum":
-            pan += 38 * Math.sin(w - u * 1.8);
-            tilt += 8 * Math.cos(2 * (w - u * 1.8));
-            break;
+      if (L.kind === "moving" && fx.movement !== "none" && !L.layers?.move) {
+        moveFx(fx.movement, i, u, t, B, 1, fxOut);
+        pan += fxOut.pan;
+        tilt += fxOut.tilt;
+      }
+    }
+
+    // per-fixture effect layers: each one owns its attribute, spread over the fixtures sharing it
+    const layers = L.layers;
+    if (layers) {
+      const lx = layerIndex(layout);
+      if (layers.dim) {
+        const p = lx.get(`dim|${o.id}`) ?? ONE;
+        const r = musicalRate(layers.dim.speed);
+        const lt = clock.beat * 0.5 * r;
+        const lb = clock.beat * r;
+        intensity *= layers.dim.effect === "chase" ? chaseK(lb, p.i, p.n) : dimmerK(layers.dim.effect, p.i, p.n, p.u, lt, lb, clock.real);
+      }
+      if (layers.color) {
+        const p = lx.get(`color|${o.id}`) ?? ONE;
+        const c = layers.color;
+        const r = musicalRate(c.speed);
+        const lt = clock.beat * 0.5 * r;
+        if (c.effect === "rainbow") color = hsl(lt * 0.12 + p.i / Math.max(p.n, 1), 1, 0.55);
+        else {
+          color = colorFx(c.effect, color, p.i, p.u, lt, clock.beat * r, hexToNum(c.colorA ?? "#ef4444"), hexToNum(c.colorB ?? "#3b82f6"), fxOut);
+          intensity *= fxOut.k;
         }
+      }
+      if (layers.move && L.kind === "moving") {
+        const p = lx.get(`move|${o.id}`) ?? ONE;
+        const r = musicalRate(layers.move.speed);
+        moveFx(layers.move.effect, p.i, p.u, clock.beat * 0.5 * r, clock.beat * r, layers.move.size, fxOut);
+        pan = L.pan + fxOut.pan;
+        tilt = L.tilt + fxOut.tilt;
       }
     }
 

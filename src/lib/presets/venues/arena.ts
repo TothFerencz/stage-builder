@@ -1,6 +1,6 @@
-import { aimAt, builder, cue, inGroup, sfxIs, type PresetResult } from "../builder";
+import { laserRow, aimAt, builder, type Venue } from "../builder";
 
-export function arena(): PresetResult {
+export function arena(): Venue {
   const { objs, add, row } = builder();
   const H = 1.5;
   row(4, -6, 6).forEach((x) => add("stage", x, 0, 0, { w: 4, d: 9, h: H }));
@@ -32,11 +32,7 @@ export function arena(): PresetResult {
   [-2.6, 2.6].forEach((x) => [15, 19].forEach((y) => add("spark", x, y, H, { sfx: { group: "3" } })));
   [-4, 4].forEach((x) => add("fog", x, -3.6, H));
 
-  const cues = [
-    cue(objs, "Intro", "Digit1", "#38bdf8", 3, (o) => (inGroup(o, "B") ? { color: "#1e40af", intensity: 0.7 } : null), { haze: 0.8 }, () => false, () => ({ mode: "wave", brightness: 0.4 })),
-    cue(objs, "Hit song", "Digit2", "#f472b6", 0, () => ({ intensity: 1 }), { rainbow: true, chase: true, movement: "circle", speed: 1.4 }, (o) => sfxIs(o, "confetti") || sfxIs(o, "co2"), () => ({ mode: "rainbow", brightness: 1 })),
-    cue(objs, "Runway", "Digit3", "#ffffff", 1, (o) => (inGroup(o, "C") ? { intensity: 1 } : inGroup(o, "B") ? { intensity: 0.3 } : null), { movement: "none" }, (o) => sfxIs(o, "spark")),
-    cue(objs, "Finale", "Digit4", "#facc15", 0, () => ({ intensity: 1, color: "#fde68a" }), { chase: true, movement: "ballyhoo", speed: 1.8 }, (o) => !!o.sfx && o.sfx.kind !== "fog", () => ({ mode: "pulse", color: "#facc15" })),
-  ];
-  return { objects: objs, fx: { haze: 0.6 }, cues };
+  laserRow(add, 6, -6, 6, 4.4, H, "#3b82f6");
+  laserRow(add, 2, -2.5, 2.5, 19.3, H, "#22c55e", 80);
+  return { objects: objs, fx: { haze: 0.6 } };
 }

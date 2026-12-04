@@ -1,11 +1,13 @@
-import { Application, Container, Graphics, Sprite, Texture, TilingSprite } from "pixi.js";
+import { Application, ColorMatrixFilter, Container, Graphics, Sprite, Texture, TilingSprite } from "pixi.js";
 import { CATALOG_BY_TYPE } from "@/lib/catalog";
 import { engine } from "@/lib/engine";
 import type { LiveLight } from "@/lib/fx";
 import { beamDir, clamp, CM, DEG, drawOrder, fromLocal, screenToWorld, snapTo, viewRect, worldToScreen } from "@/lib/geometry";
 import { monitor } from "@/lib/monitor";
+import { archPoints, bandOf } from "@/lib/shapes";
 import type { ItemType, StageObject, View2D } from "@/lib/types";
-import { useStage } from "@/store/useStage";
+import { dropPlacement, settleFront } from "@/lib/placement";
+import { canMove, DEFAULT_CAMS, useStage } from "@/store/useStage";
 import { drawCrowd, drawGrid } from "./background";
 import { drawBody, drawHead, headInfo } from "./draw";
 import { HANDLE, AIM_R, handles, round, screenRect } from "./handles";
@@ -25,6 +27,8 @@ interface Node {
   beams: Sprite[];
   glows: Sprite[];
   led: LedWallSprite | null;
+  /** Clips the LED texture to an arch / ring outline in the front view. */
+  ledMask: Graphics | null;
   pixels: Sprite[];
 }
 
@@ -134,6 +138,7 @@ export class StageRenderer implements ViewRenderer, Interaction2DHost {
     this.app.destroy(true, { children: true });
     // our canvas textures are not in Pixi's cache, so free them explicitly
     for (const t of this.textures) t.destroy(true);
+    this.workFilter?.destroy();
     // release the WebGL context right away so view switches do not pile up contexts
     try {
       gl?.getExtension("WEBGL_lose_context")?.loseContext();
@@ -154,7 +159,7 @@ export class StageRenderer implements ViewRenderer, Interaction2DHost {
 
   get view(): View2D {
     const v = useStage.getState().view;
-    return v === "3d" ? "front" : v;
+    return v === "3d" ? "front" : v === "plan" ? "top" : v;
   }
 
   cam() {
@@ -188,12 +193,17 @@ export class StageRenderer implements ViewRenderer, Interaction2DHost {
     engine.tick(now);
     this.frameNo++;
     const prof = monitor.profile;
+    if (this.app.ticker.maxFPS !== monitor.fpsCap) this.app.ticker.maxFPS = monitor.fpsCap;
     const res = Math.min(window.devicePixelRatio || 1, prof.pixelRatio);
     if (res !== this.res) {
       this.res = res;
       this.app.renderer.resolution = res;
       this.app.resize();
     }
+
+    // a view whose camera was never touched (fresh preset / reset) frames the rig itself
+    const def = DEFAULT_CAMS[view];
+    if (s.objects.length && cam.x === def.x && cam.y === def.y && cam.zoom === def.zoom) this.fitAll();
 
     // camera
     this.world.scale.set(cam.zoom);
@@ -202,8 +212,9 @@ export class StageRenderer implements ViewRenderer, Interaction2DHost {
     this.sky.width = W;
     this.sky.height = H;
     this.sky.visible = view === "front";
+    this.applyWorkLight(useStage.getState().workLight);
 
-    this.updateGrid(view, cam.x, cam.y, cam.zoom, W, H);
+    this.updateGrid(view, cam.x, cam.y, cam.zoom, W, H, this.audienceLine(s.objects));
     this.syncNodes(s.objects, view);
     this.particles.draw(engine.particles.list, view, now);
     this.crowd.visible = s.showCrowd && view === "front";
@@ -227,13 +238,27 @@ export class StageRenderer implements ViewRenderer, Interaction2DHost {
     this.updateOverlay(s.objects, view, s.selected, W, H);
   }
 
-  private updateGrid(view: View2D, cx: number, cy: number, zoom: number, W: number, H: number) {
-    const key = `${view}|${cx}|${cy}|${zoom}|${W}|${H}`;
+  private audienceCache: { objects: StageObject[] | null; y: number } = { objects: null, y: 9 };
+
+  /** Depth (m) where the audience starts: just past the front edge of the stage decks. */
+  private audienceLine(objects: StageObject[]) {
+    const c = this.audienceCache;
+    if (c.objects !== objects) {
+      c.objects = objects;
+      let front = -Infinity;
+      for (const o of objects) if (o.type === "stage") front = Math.max(front, o.y + o.d / 2);
+      c.y = Number.isFinite(front) ? front + 2 : 9;
+    }
+    return c.y;
+  }
+
+  private updateGrid(view: View2D, cx: number, cy: number, zoom: number, W: number, H: number, audience: number) {
+    const key = `${view}|${cx}|${cy}|${zoom}|${W}|${H}|${audience}`;
     if (key === this.gridKey) return;
     this.gridKey = key;
     const a = this.toWorld(0, 0);
     const b = this.toWorld(W, H);
-    drawGrid(this.grid, { view, x0: a.x, y0: a.y, x1: b.x, y1: b.y, zoom, pxPerM: this.pxPerM });
+    drawGrid(this.grid, { view, x0: a.x, y0: a.y, x1: b.x, y1: b.y, zoom, pxPerM: this.pxPerM, audience });
   }
 
   private drawOrdered(objects: StageObject[], view: View2D) {
@@ -254,7 +279,7 @@ export class StageRenderer implements ViewRenderer, Interaction2DHost {
       const head = new Graphics();
       root.addChild(body, head);
       this.objLayer.addChild(root);
-      n = { obj: null, view: null, root, body, head, beams: [], glows: [], led: null, pixels: [] };
+      n = { obj: null, view: null, root, body, head, beams: [], glows: [], led: null, ledMask: null, pixels: [] };
       this.nodes.set(id, n);
     }
     return n;
@@ -300,8 +325,9 @@ export class StageRenderer implements ViewRenderer, Interaction2DHost {
         const ang = Math.atan2(d.x, view === "front" ? -d.z : d.y);
         n.head.rotation = -ang - r.rot;
         lit.push({ o, n, live });
-      } else if (o.type === "ledwall" && (ledFrame || fresh || !n.led)) {
+      } else if (o.led && (ledFrame || fresh || !n.led)) {
         this.updateLed(n, o, view);
+        if (fresh) this.updateLedMask(n, o, view);
       }
       if (o.type === "ledbar" && live?.pixels) this.updateBarPixels(n, o, view, live);
     });
@@ -309,6 +335,51 @@ export class StageRenderer implements ViewRenderer, Interaction2DHost {
     for (const [id, n] of this.nodes) if (!alive.has(id)) this.destroyNode(id, n);
 
     this.updateBeams(lit, view);
+  }
+
+  private workOn: boolean | null = null;
+  private workFilter: ColorMatrixFilter | null = null;
+
+  /** Work light in 2D: lifts the background and brightens the gear so dark decks stay readable. */
+  private applyWorkLight(on: boolean) {
+    if (on === this.workOn) return;
+    this.workOn = on;
+    this.app.renderer.background.color = on ? 0x1c1c1f : 0x06060b;
+    this.sky.alpha = on ? 0.3 : 1;
+    if (on && !this.workFilter) {
+      this.workFilter = new ColorMatrixFilter();
+      // brighten and lift the blacks, so near-black gear (subs, decks, cases) stays readable
+      const k = 1.4;
+      const o = 0.075;
+      this.workFilter.matrix = [k, 0, 0, 0, o, 0, k, 0, 0, o, 0, 0, k, 0, o, 0, 0, 0, 1, 0];
+    }
+    this.objLayer.filters = on && this.workFilter ? [this.workFilter] : [];
+  }
+
+  private updateLedMask(n: Node, o: StageObject, view: View2D) {
+    const shaped = view === "front" && (o.type === "led-arch" || o.type === "led-ring");
+    if (!shaped) {
+      if (n.ledMask) {
+        if (n.led) n.led.sprite.mask = null;
+        n.ledMask.destroy();
+        n.ledMask = null;
+      }
+      return;
+    }
+    if (!n.ledMask) {
+      n.ledMask = new Graphics();
+      n.root.addChild(n.ledMask);
+    }
+    const g = n.ledMask.clear();
+    const w = o.w * CM;
+    const h = o.h * CM;
+    const b = bandOf(o.w, o.h);
+    if (o.type === "led-arch") {
+      g.poly(archPoints(o.w, o.h, b).flatMap(([px, py]) => [px * CM, h / 2 - py * CM])).fill(0xffffff);
+    } else {
+      g.ellipse(0, 0, w / 2, h / 2).fill(0xffffff).ellipse(0, 0, w / 2 - b * CM, h / 2 - b * CM).cut();
+    }
+    if (n.led) n.led.sprite.mask = g;
   }
 
   private updateLed(n: Node, o: StageObject, view: View2D) {
@@ -403,6 +474,18 @@ export class StageRenderer implements ViewRenderer, Interaction2DHost {
         const width = Math.max(0.05, 2 * tHit * tanHalf * 1.35);
 
         const pixK = pixels ? Math.min(1, 2.5 / count) : 1.25;
+        // top view: light aimed (nearly) straight down lands as a round pool under the fixture;
+        // drawing it as a beam would smear it into a wide stripe across the stage
+        if (view === "top" && L < width * 0.6) {
+          const fs = this.sprite(n.glows, gi++, this.glowLayer, 0.5);
+          fs.position.set((ox + dx * tHit) * CM, (oy + dy * tHit) * CM);
+          fs.rotation = 0;
+          fs.width = fs.height = Math.min(width, 5) * CM;
+          fs.tint = color;
+          // pools overlap and add up: keep each one faint
+          fs.alpha = clamp(k * kindK * 0.16, 0, 1);
+          continue;
+        }
         const beam = this.sprite(n.beams, bi++, this.beamLayer, 0);
         beam.position.set(ox * CM, oy * CM);
         beam.rotation = -ang;
@@ -411,26 +494,16 @@ export class StageRenderer implements ViewRenderer, Interaction2DHost {
         beam.tint = color;
         beam.alpha = clamp(k * hazeK * kindK * narrowK * pixK * (view === "top" ? 0.45 : 1), 0, 1);
 
-        // lens glow
-        const lg = this.sprite(n.glows, gi++, this.glowLayer, 0.5);
-        const gs = (pixels ? 0.35 : 0.9) * CM * (0.5 + 0.5 * k);
-        lg.position.set(ox * CM, oy * CM);
-        lg.width = gs;
-        lg.height = gs;
-        lg.rotation = 0;
-        lg.tint = color;
-        lg.alpha = clamp(k * 1.2, 0, 1);
-
-        // pool of light on the floor
-        if (d.z < -0.02 && tHit < MAX_THROW) {
+        // pool of light on the floor (front view only: in the top view it would sit as a round blob around the fixture)
+        if (view === "front" && d.z < -0.02 && tHit < MAX_THROW) {
           const fs = this.sprite(n.glows, gi++, this.glowLayer, 0.5);
           const spot = Math.max(0.3, 2 * tHit * tanHalf) * 1.6;
           fs.position.set((ox + dx * tHit) * CM, (oy + dy * tHit) * CM);
           fs.rotation = 0;
           fs.width = spot * CM;
-          fs.height = (view === "front" ? spot * 0.12 : spot) * CM;
+          fs.height = spot * 0.12 * CM;
           fs.tint = color;
-          fs.alpha = clamp(k * (view === "top" ? 0.75 : 0.6), 0, 1);
+          fs.alpha = clamp(k * 0.6, 0, 1);
         }
       }
       for (let i = bi; i < n.beams.length; i++) n.beams[i].visible = false;
@@ -453,7 +526,8 @@ export class StageRenderer implements ViewRenderer, Interaction2DHost {
     const d = this.input.drag;
     const m = d.mode === "marquee" ? d.marquee : undefined;
     const cam = this.cam();
-    const key = `${view}|${cam.x}|${cam.y}|${cam.zoom}|${W}|${H}|${this.input.hover}|${selected.join()}|${m ? `${m.x0},${m.y0},${m.x1},${m.y1}` : ""}`;
+    const gk = this.input.guides.map((x) => `${x.axis}${x.at}`).join();
+    const key = `${gk}|${view}|${useStage.getState().layoutLocked}|${cam.x}|${cam.y}|${cam.zoom}|${W}|${H}|${this.input.hover}|${selected.join()}|${m ? `${m.x0},${m.y0},${m.x1},${m.y1}` : ""}`;
     // objects change identity on every edit, so compare that separately from the string key
     if (key === this.overlayKey && this.overlayObjects === objects) return;
     this.overlayKey = key;
@@ -474,26 +548,39 @@ export class StageRenderer implements ViewRenderer, Interaction2DHost {
       const o = byId.get(id);
       if (!o) continue;
       const { corners } = screenRect(o, view, toScreen);
-      g.poly(corners.flatMap((p) => [p.x, p.y])).stroke({ width: 1.5, color: 0x22d3ee, alpha: 0.95 });
+      g.poly(corners.flatMap((p) => [p.x, p.y])).stroke({ width: 1.5, color: 0xf2b13d, alpha: 0.95 });
     }
     const only = selected.length === 1 ? byId.get(selected[0]) : undefined;
     if (only) {
       const h = handles(only, view, toScreen);
-      g.moveTo(h.topMid.x, h.topMid.y).lineTo(h.rotate.x, h.rotate.y).stroke({ width: 1, color: 0x22d3ee });
-      g.circle(h.rotate.x, h.rotate.y, HANDLE * 0.75).fill(0x0b1220).stroke({ width: 1.5, color: 0x22d3ee });
+      if (canMove(only)) {
+      g.moveTo(h.topMid.x, h.topMid.y).lineTo(h.rotate.x, h.rotate.y).stroke({ width: 1, color: 0xf2b13d });
+      g.circle(h.rotate.x, h.rotate.y, HANDLE * 0.75).fill(0x0b1220).stroke({ width: 1.5, color: 0xf2b13d });
       g.rect(h.resize.x - HANDLE / 2 - 1, h.resize.y - HANDLE / 2 - 1, HANDLE + 2, HANDLE + 2)
         .fill(0x0b1220)
-        .stroke({ width: 1.5, color: 0x22d3ee });
+        .stroke({ width: 1.5, color: 0xf2b13d });
+      }
       if (h.aim) {
         g.moveTo(h.c.x, h.c.y).lineTo(h.aim.x, h.aim.y).stroke({ width: 1, color: 0xfacc15, alpha: 0.7 });
         if (view === "top") g.circle(h.c.x, h.c.y, AIM_R).stroke({ width: 1, color: 0xfacc15, alpha: 0.2 });
         g.circle(h.aim.x, h.aim.y, HANDLE * 0.8).fill(0x1a1405).stroke({ width: 1.5, color: 0xfacc15 });
       }
     }
+    // magnet guides
+    for (const gd of this.input.guides) {
+      if (gd.axis === "x") {
+        const sx = this.toScreen(gd.at, 0).x;
+        g.moveTo(sx, 0).lineTo(sx, H);
+      } else {
+        const sy = this.toScreen(0, gd.at).y;
+        g.moveTo(0, sy).lineTo(W, sy);
+      }
+      g.stroke({ width: 1, color: 0xf472b6, alpha: 0.85 });
+    }
     if (m) {
       g.rect(Math.min(m.x0, m.x1), Math.min(m.y0, m.y1), Math.abs(m.x1 - m.x0), Math.abs(m.y1 - m.y0))
-        .fill({ color: 0x22d3ee, alpha: 0.08 })
-        .stroke({ width: 1, color: 0x22d3ee, alpha: 0.8 });
+        .fill({ color: 0xf2b13d, alpha: 0.08 })
+        .stroke({ width: 1, color: 0xf2b13d, alpha: 0.8 });
     }
   }
 
@@ -508,10 +595,32 @@ export class StageRenderer implements ViewRenderer, Interaction2DHost {
     const snap = (v: number) => (s.snap ? snapTo(v, 0.25) : round(v));
     if (this.view === "front") {
       const z = Math.max(0, -w.y - c.defaults.h / 2);
-      s.addObject(type, snap(w.x), 0, snap(z));
+      const probe = { ...c.defaults, id: "__probe", x: snap(w.x), y: 0, z: snap(z) } as StageObject;
+      const fix = s.snap ? settleFront(probe, s.objects, new Set()) : null;
+      s.addObject(type, probe.x, fix?.y ?? 0, fix?.z ?? probe.z);
     } else {
-      s.addObject(type, snap(w.x), snap(w.y));
+      const p = s.snap ? dropPlacement(type, snap(w.x), snap(w.y), s.objects) : { x: round(w.x), y: round(w.y), z: c.defaultZ };
+      s.addObject(type, p.x, p.y, p.z);
     }
+  }
+
+  pickLight(clientX: number, clientY: number): string | null {
+    const s = useStage.getState();
+    const p = this.input.local({ clientX, clientY });
+    const w = this.toWorld(p.x, p.y);
+    const reach = 28 / this.pxPerM; // px around the fixture
+    let best: string | null = null;
+    let bestD = Infinity;
+    for (const o of s.objects) {
+      if (!o.light) continue;
+      const r = viewRect(o, this.view);
+      const d = Math.max(0, Math.hypot(w.x - r.cx, w.y - r.cy) - Math.max(r.w, r.h) / 2);
+      if (d <= reach && d < bestD) {
+        bestD = d;
+        best = o.id;
+      }
+    }
+    return best;
   }
 
   /** Places a new item in the middle of the view. */
@@ -522,6 +631,8 @@ export class StageRenderer implements ViewRenderer, Interaction2DHost {
 
   /** Fits the camera to all objects. */
   fitAll() {
+    // may be called by the editor before Pixi finished initialising
+    if (!this.ready || this.destroyed) return;
     const s = useStage.getState();
     if (!s.objects.length) return s.resetCamera();
     let x0 = Infinity,

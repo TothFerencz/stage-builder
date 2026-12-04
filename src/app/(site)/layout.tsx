@@ -1,31 +1,35 @@
-import { Big_Shoulders, Instrument_Sans, Unbounded } from "next/font/google";
+import { Archivo } from "next/font/google";
 import Link from "next/link";
-import Navbar from "@/components/landing/Navbar";
+import StageMark from "@/components/StageMark";
+import "./site.css";
 
-const display = Big_Shoulders({ subsets: ["latin", "latin-ext"], variable: "--font-lp-display" });
-const head = Unbounded({ subsets: ["latin", "latin-ext"], variable: "--font-lp-head" });
-const body = Instrument_Sans({ subsets: ["latin", "latin-ext"], variable: "--font-lp-body" });
+const archivo = Archivo({ subsets: ["latin", "latin-ext"], axes: ["wdth"], variable: "--font-site" });
 
-/** Marketing pages: landing and how-it-works share the floating navbar and footer. */
+/** Marketing pages: landing and how-it-works share the nav and footer. */
 export default function SiteLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className={`${display.variable} ${head.variable} ${body.variable} lp-landing min-h-dvh overflow-x-hidden bg-[#05050a] font-lp text-[#eef0f6]`}>
-      <Navbar />
+    <div className={`${archivo.variable} site min-h-dvh overflow-x-clip`}>
+      <header className="nav">
+        <nav aria-label="Main" className="site-container">
+          <Link href="/" className="nav-brand">
+            <StageMark /> Stage Builder
+          </Link>
+          <Link href="/#features" className="nav-link">Features</Link>
+          <Link href="/how-it-works" className="nav-link">How it works</Link>
+          <Link href="/app" className="btn btn-sm">Open the studio</Link>
+        </nav>
+      </header>
       {children}
-      <footer className="border-t border-white/10 bg-[#07070b] font-sans">
-        <div className="site-container flex flex-wrap items-center justify-between gap-6 py-8 text-sm text-zinc-400">
-          <span className="font-sans text-sm font-semibold tracking-tight text-zinc-100">Stage Builder</span>
-          <div className="flex flex-wrap gap-6">
-            <Link href="/how-it-works" className="hover:text-[#eef0f6]">
-              How it works
-            </Link>
-            <Link href="/#stages" className="hover:text-[#eef0f6]">
-              Stages
-            </Link>
-            <Link href="/app" className="hover:text-[#eef0f6]">
-              Open the studio
-            </Link>
-          </div>
+      <footer className="footer">
+        <div className="site-container">
+          <span>Stage Builder runs in your browser. No install, no account.</span>
+          <span className="footer-credit">Powered by @tothferencz</span>
+          <nav aria-label="Footer">
+            <Link href="/how-it-works">How it works</Link>
+            <Link href="/changelog">Changelog</Link>
+            <Link href="/#features">Features</Link>
+            <Link href="/app">Open the studio</Link>
+          </nav>
         </div>
       </footer>
     </div>

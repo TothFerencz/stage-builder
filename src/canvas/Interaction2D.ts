@@ -1,6 +1,7 @@
 import { clamp, CM, DEG, drawOrder, hitRect, snapTo, toLocal, viewRect } from "@/lib/geometry";
 import type { Camera, StageObject, View2D } from "@/lib/types";
-import { useStage } from "@/store/useStage";
+import { fromViewCenter, type Guide, settlePatches, snapMove, viewCenter } from "@/lib/placement";
+import { canMove, useStage } from "@/store/useStage";
 import { AIM_R, handles, near, type Point, round } from "./handles";
 
 type DragMode = "none" | "move" | "rotate" | "resize" | "aim" | "pan" | "marquee";
@@ -37,6 +38,8 @@ const IDLE: Drag = { mode: "none", startScreen: { x: 0, y: 0 }, startWorld: { x:
 export class Interaction2D {
   drag: Drag = IDLE;
   hover: string | null = null;
+  /** Magnet guide lines of the running move (view coordinates, m). */
+  guides: Guide[] = [];
   spaceDown = false;
   private listeners: [string, EventListener, EventTarget][] = [];
 
@@ -110,7 +113,8 @@ export class Interaction2D {
       const o = s.objects.find((x) => x.id === s.selected[0]);
       if (o) {
         const h = this.handlesOf(o);
-        const mode: DragMode | null = near(h.aim, p) ? "aim" : near(h.rotate, p) ? "rotate" : near(h.resize, p) ? "resize" : null;
+        const free = canMove(o);
+        const mode: DragMode | null = near(h.aim, p) ? "aim" : free && near(h.rotate, p) ? "rotate" : free && near(h.resize, p) ? "resize" : null;
         if (mode) {
           s.record();
           this.drag = { ...this.drag, mode, primary: o.id };
@@ -131,7 +135,8 @@ export class Interaction2D {
         s.select(sel);
       }
       const starts: Drag["starts"] = {};
-      for (const o of s.objects) if (sel.includes(o.id)) starts[o.id] = { x: o.x, y: o.y, z: o.z };
+      for (const o of s.objects) if (sel.includes(o.id) && canMove(o)) starts[o.id] = { x: o.x, y: o.y, z: o.z };
+      if (!starts[hit]) return;
       this.drag = { ...this.drag, mode: "move", primary: hit, starts, moved: false };
       return;
     }
@@ -186,19 +191,33 @@ export class Interaction2D {
           s.record();
           d.moved = true;
         }
-        let dx = w.x - d.startWorld.x;
-        let dy = w.y - d.startWorld.y;
+        const objects = s.objects;
         const ps = d.starts![d.primary!];
-        if (snap && ps) {
-          const step = 0.25;
-          dx = snapTo(ps.x + dx, step) - ps.x;
-          dy = view === "front" ? ps.z - snapTo(ps.z - dy, step) : snapTo(ps.y + dy, step) - ps.y;
+        const po = objects.find((o) => o.id === d.primary);
+        if (!ps || !po) return;
+        const moving = new Set(Object.keys(d.starts!));
+        // proposed center of the primary object, then magnets / grid
+        const start = { ...po, x: ps.x, y: ps.y, z: ps.z };
+        const c0 = viewCenter(start, view);
+        let cx = c0.x + (w.x - d.startWorld.x);
+        let cv = c0.v + (w.y - d.startWorld.y);
+        this.guides = [];
+        if (snap) {
+          const others = objects.filter((o) => !moving.has(o.id));
+          const r = snapMove(start, cx, cv, view, others, { thr: 10 / this.host.pxPerM, grid: 0.25 });
+          cx = r.x;
+          cv = r.v;
+          this.guides = r.guides;
         }
+        const dx = cx - c0.x;
+        const dv = cv - c0.v;
         const patches: Record<string, Partial<StageObject>> = {};
         for (const [id, st] of Object.entries(d.starts!)) {
-          patches[id] =
-            view === "front" ? { x: round(st.x + dx), z: round(Math.max(-5, st.z - dy)) } : { x: round(st.x + dx), y: round(st.y + dy) };
+          const o = objects.find((x) => x.id === id)!;
+          const c = viewCenter({ ...o, ...st }, view);
+          patches[id] = fromViewCenter(o, view, c.x + dx, c.v + dv);
         }
+        if (snap) settlePatches(objects, patches, view);
         s.patchMany(patches);
         return;
       }
@@ -260,6 +279,7 @@ export class Interaction2D {
   }
 
   private onUp() {
+    this.guides = [];
     const d = this.drag;
     if (d.mode === "marquee" && d.marquee) {
       const s = useStage.getState();

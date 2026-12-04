@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "clean": "rm -rf .next out tsconfig.tsbuildinfo"
   },
   "dependencies": {
     "lucide-react": "^1.87.0",

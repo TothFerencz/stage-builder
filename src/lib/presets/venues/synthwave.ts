@@ -1,7 +1,7 @@
-import { aimAt, builder, cue, inGroup, sfxIs, type PresetResult } from "../builder";
+import { laserRow, aimAt, builder, type Venue } from "../builder";
 
 /** Retro synthwave: neon pinks and cyans, a sunset LED wall, crossing beams and CO2. */
-export function synthwave(): PresetResult {
+export function synthwave(): Venue {
   const { objs, add, row } = builder();
   const H = 1;
   add("stage", 0, 0, 0, { w: 12, d: 6, h: H, color: "#1a1030" });
@@ -24,12 +24,6 @@ export function synthwave(): PresetResult {
   add("confetti", 0, 2.6, H, { sfx: { group: "2", color: "multi" } });
   add("fog", 4.5, -2.2, H, { sfx: { power: 0.6 } });
 
-  const cues = [
-    cue(objs, "Night drive", "Digit1", "#8b5cff", 2, (o) => (inGroup(o, "C") ? {} : inGroup(o, "B") ? { intensity: 0.5 } : null), { movement: "pendulum", speed: 0.5 }, undefined, () => ({ mode: "wave", color: "#8b5cff" })),
-    cue(objs, "Neon grid", "Digit2", "#00f0ff", 0.5, () => ({}), { colorFx: "gradient", colorA: "#ff2bd6", colorB: "#00f0ff", dimmerFx: "wave", movement: "cross" }, undefined, () => ({ mode: "tunnel" })),
-    cue(objs, "Outrun", "Digit3", "#ff2bd6", 0, () => ({ intensity: 1 }), { colorFx: "neon", dimmerFx: "beat", movement: "snap" }, (o) => sfxIs(o, "co2"), () => ({ mode: "beat", color: "#ff2bd6" })),
-    cue(objs, "Sunset drive", "Digit4", "#fb923c", 2, () => ({}), { colorFx: "sunset", movement: "sweep", speed: 0.5 }, undefined, () => ({ mode: "plasma" })),
-    cue(objs, "Finale", "Digit5", "#facc15", 0, () => ({ intensity: 1 }), { rainbow: true, chase: true, movement: "spiral" }, (o) => !!o.sfx && o.sfx.kind !== "fog", () => ({ mode: "rainbow" })),
-  ];
-  return { objects: objs, fx: { haze: 0.65 }, cues, bpm: 110 };
+  laserRow(add, 6, -5.5, 5.5, 2.9, H, "#ff2bd6", 76);
+  return { objects: objs, fx: { haze: 0.65 }, bpm: 110 };
 }

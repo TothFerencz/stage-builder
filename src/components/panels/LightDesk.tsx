@@ -13,8 +13,14 @@ function AudioMeter() {
   const bar = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let raf = 0;
+    let last = -1;
     const loop = () => {
-      if (bar.current) bar.current.style.width = `${Math.round(audio.level * 100)}%`;
+      // transform only (no layout), and only when the value changes
+      const v = Math.round(audio.level * 100);
+      if (bar.current && v !== last) {
+        last = v;
+        bar.current.style.transform = `scaleX(${v / 100})`;
+      }
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
@@ -22,7 +28,7 @@ function AudioMeter() {
   }, []);
   return (
     <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
-      <div ref={bar} className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-fuchsia-500 transition-[width] duration-75" />
+      <div ref={bar} className="h-full w-full origin-left scale-x-0 rounded-full bg-brand-400 transition-transform duration-75" />
     </div>
   );
 }
@@ -64,7 +70,7 @@ export default function LightDesk() {
     <div className="pb-4">
       <Section title="Master" icon={<Sun />}>
         <Slider label="Grand master" value={fx.master} min={0} max={1} step={0.01} format={(v) => `${Math.round(v * 100)}%`} onChange={(master) => setFx({ master })} />
-        <Slider label="Haze" value={fx.haze} min={0} max={1} step={0.01} format={(v) => `${Math.round(v * 100)}%`} accent="fuchsia" onChange={(haze) => setFx({ haze })} />
+        <Slider label="Haze" value={fx.haze} min={0} max={1} step={0.01} format={(v) => `${Math.round(v * 100)}%`} accent="cool" onChange={(haze) => setFx({ haze })} />
         <button
           type="button"
           onClick={() => setFx({ blackout: !fx.blackout })}
@@ -87,7 +93,7 @@ export default function LightDesk() {
                 onClick={() => updateLights(groupIds(g), { on: !groupOn(g) })}
                 className={cx(
                   "flex h-7 w-7 items-center justify-center rounded-lg text-[11px] font-bold transition-all",
-                  groupOn(g) ? "bg-cyan-400 text-zinc-950 shadow-[0_0_12px_-2px_#22d3ee]" : "bg-white/[0.06] text-zinc-500",
+                  groupOn(g) ? "bg-brand-400 text-zinc-950 shadow-[0_0_12px_-2px_#f2b13d]" : "bg-white/[0.06] text-zinc-500",
                 )}
                 title="On / off"
               >
@@ -115,8 +121,8 @@ export default function LightDesk() {
         </div>
         <div className="grid grid-cols-3 gap-1.5">
           <FxPad on={fx.strobe} onClick={() => setFx({ strobe: !fx.strobe })} icon={<Siren />} label="Strobe" color="#f8fafc" />
-          <FxPad on={fx.rainbow} onClick={() => setFx({ rainbow: !fx.rainbow })} icon={<Rainbow />} label="Rainbow" color="#e879f9" />
-          <FxPad on={fx.chase} onClick={() => setFx({ chase: !fx.chase })} icon={<Repeat />} label="Chase" color="#22d3ee" />
+          <FxPad on={fx.rainbow} onClick={() => setFx({ rainbow: !fx.rainbow })} icon={<Rainbow />} label="Rainbow" color="#fb7185" />
+          <FxPad on={fx.chase} onClick={() => setFx({ chase: !fx.chase })} icon={<Repeat />} label="Chase" color="#f2b13d" />
         </div>
         <div>
           <div className="mb-1 text-[11.5px] text-zinc-400">Movement (moving heads)</div>

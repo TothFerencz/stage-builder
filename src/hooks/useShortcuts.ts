@@ -5,10 +5,11 @@ import { rendererRef } from "@/canvas/rendererRef";
 import { recallCue } from "@/lib/cues";
 import { engine } from "@/lib/engine";
 import type { ViewMode } from "@/lib/types";
-import { saveProjectLocal, useStage } from "@/store/useStage";
+import { canMove, saveProjectLocal, useStage } from "@/store/useStage";
 import { keyCapture } from "@/components/panels/CuePanel";
+import { FEATURES } from "@/lib/features";
 
-const VIEWS: ViewMode[] = ["front", "top", "3d"];
+const VIEWS: ViewMode[] = ["front", "top", "3d", "plan"];
 
 export interface ShortcutActions {
   notify: (msg: string) => void;
@@ -16,6 +17,8 @@ export interface ShortcutActions {
   closeOverlays: () => void;
   toggleHelp: () => void;
   toggleStore: () => void;
+  toggleSidePanel: () => void;
+  toggleCueBar: () => void;
 }
 
 /** Global keyboard shortcuts of the editor. Keys assigned to cues take precedence. */
@@ -37,7 +40,7 @@ export function useShortcuts(actions: ShortcutActions) {
       const mod = e.metaKey || e.ctrlKey;
 
       if (!mod && !e.altKey) {
-        const cue = s.cues.find((c) => c.key === e.code);
+        const cue = s.cues.find((c) => c.key === `${e.shiftKey ? "Shift+" : ""}${e.code}`);
         if (cue) {
           e.preventDefault();
           if (!e.repeat) recallCue(cue);
@@ -45,7 +48,16 @@ export function useShortcuts(actions: ShortcutActions) {
         }
       }
 
+      if (!mod && !e.altKey && e.shiftKey && e.key.toLowerCase() === "p") {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent("stage-builder:console-desk", { detail: "led" }));
+        s.setConsoleMode(true);
+        return;
+      }
+
       const k = e.key.toLowerCase();
+      // walk mode owns the movement keys (handled by the 3D view)
+      if (s.walk && !mod && ["w", "a", "s", "d", " ", "shift", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) return;
       if (mod) {
         if (k === "z") {
           e.preventDefault();
@@ -75,18 +87,48 @@ export function useShortcuts(actions: ShortcutActions) {
           s.deleteSelected();
           return;
         case "escape":
+          if (s.walk && !document.pointerLockElement) {
+            s.setWalk(false);
+            return;
+          }
           s.select([]);
           a.closeOverlays();
           return;
         case "tab":
           e.preventDefault();
-          s.setView(VIEWS[(VIEWS.indexOf(s.view) + (e.shiftKey ? 2 : 1)) % 3]);
+          s.setView(VIEWS[(VIEWS.indexOf(s.view) + (e.shiftKey ? VIEWS.length - 1 : 1)) % VIEWS.length]);
           return;
         case "?":
           a.toggleHelp();
           return;
         case "a":
           a.toggleStore();
+          return;
+        case "v": {
+          if (!FEATURES.viewpoints) {
+            if (FEATURES.walk) s.setWalk(!s.walk);
+            return;
+          }
+          // V cycles the 3D viewpoints: free → stage → crowd → FOH
+          const spots = ["orbit", "stage", "crowd", "foh"] as const;
+          const next = s.view === "3d" ? spots[(spots.indexOf(s.camSpot) + 1) % spots.length] : s.camSpot;
+          s.setCamSpot(next);
+          if (s.view !== "3d") s.setView("3d");
+          return;
+        }
+        case "n":
+          s.setWorkLight(!s.workLight);
+          a.notify(s.workLight ? "Work light off – show lights only" : "Work light on");
+          return;
+        case "l":
+          s.setLayoutLocked(!s.layoutLocked);
+          a.notify(s.layoutLocked ? "Layout unlocked" : "Layout locked – nothing can be moved");
+          return;
+        case "]":
+          a.toggleSidePanel();
+          return;
+        case "[":
+          a.toggleCueBar();
           return;
         case "p":
           s.setConsoleMode(!s.consoleMode);
@@ -112,8 +154,9 @@ export function useShortcuts(actions: ShortcutActions) {
           return;
         case "r":
           if (s.selected.length) {
-            const key = s.view === "top" ? "yaw" : "rot";
-            const sel = new Set(s.selected);
+            // front view rolls the object, top and 3D views turn it around the vertical axis
+            const key = s.view === "front" ? "rot" : "yaw";
+            const sel = new Set(s.selected.filter((id) => canMove(s.objects.find((o) => o.id === id))));
             s.record();
             s.patchMany(
               Object.fromEntries(
@@ -129,7 +172,8 @@ export function useShortcuts(actions: ShortcutActions) {
         const step = e.shiftKey ? 1 : 0.05;
         const dx = k === "arrowleft" ? -step : k === "arrowright" ? step : 0;
         const dv = k === "arrowup" ? -step : k === "arrowdown" ? step : 0;
-        const sel = new Set(s.selected);
+        const sel = new Set(s.selected.filter((id) => canMove(s.objects.find((o) => o.id === id))));
+        if (!sel.size) return;
         s.record("nudge");
         s.patchMany(
           Object.fromEntries(

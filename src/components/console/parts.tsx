@@ -6,7 +6,7 @@ import { cx } from "../ui";
 // ---------------------------------------------------------------- housing
 
 /** Matte anodized module with a thin accent stripe (modern desk look). */
-export function Module({ title, children, className, style, accent = "#22d3ee" }: { title: string; children: ReactNode; className?: string; style?: CSSProperties; accent?: string }) {
+export function Module({ title, children, className, style, accent = "#f2b13d" }: { title: string; children: ReactNode; className?: string; style?: CSSProperties; accent?: string }) {
   return (
     <div
       className={cx("relative rounded-[14px] px-3 pb-3 pt-7", className)}
@@ -75,7 +75,7 @@ export function ScreenTabs<T extends string>({ value, onChange, tabs }: { value:
           )}
         >
           {t.label}
-          {value === t.id && <span className="absolute bottom-0 left-3 right-3 h-[2px] rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]" />}
+          {value === t.id && <span className="absolute bottom-0 left-3 right-3 h-[2px] rounded-full bg-brand-400 shadow-[0_0_8px_#f2b13d]" />}
         </button>
       ))}
     </div>
@@ -87,7 +87,7 @@ export function ScreenTabs<T extends string>({ value, onChange, tabs }: { value:
 export function Key({
   children,
   lit,
-  led = "#22d3ee",
+  led = "#f2b13d",
   onDown,
   onUp,
   onClick,
@@ -158,7 +158,7 @@ export function Key({
 
 // ---------------------------------------------------------------- motorized fader with LED meter
 
-export function Fader({ value, onChange, height = 170, color = "#22d3ee" }: { value: number; onChange: (v: number) => void; height?: number; color?: string }) {
+export function Fader({ value, onChange, height = 170, color = "#f2b13d" }: { value: number; onChange: (v: number) => void; height?: number; color?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const CAP = 30;
   const set = (clientY: number) => {
@@ -215,7 +215,7 @@ export function Encoder({
   label,
   value,
   ring,
-  color = "#22d3ee",
+  color = "#f2b13d",
   size = 58,
 }: {
   onDelta: (d: number) => void;
@@ -446,8 +446,8 @@ export function XYPad({ size, x, y, onMove, onStart }: { size: number; x: number
         width: size,
         height: size,
         background:
-          "linear-gradient(rgba(34,211,238,0.12) 1px, transparent 1px) 0 0 / 25% 25%, linear-gradient(90deg, rgba(34,211,238,0.12) 1px, transparent 1px) 0 0 / 25% 25%, radial-gradient(circle, #0f1a24, #070a10)",
-        boxShadow: "inset 0 0 0 1px rgba(34,211,238,0.25)",
+          "linear-gradient(rgba(242,177,61,0.12) 1px, transparent 1px) 0 0 / 25% 25%, linear-gradient(90deg, rgba(242,177,61,0.12) 1px, transparent 1px) 0 0 / 25% 25%, radial-gradient(circle, #0f1a24, #070a10)",
+        boxShadow: "inset 0 0 0 1px rgba(242,177,61,0.25)",
       }}
       onPointerDown={(e) => {
         e.currentTarget.setPointerCapture(e.pointerId);
@@ -462,20 +462,20 @@ export function XYPad({ size, x, y, onMove, onStart }: { size: number; x: number
       }}
       onPointerUp={() => (start.current = null)}
     >
-      <span className="absolute left-1/2 top-0 h-full w-px bg-cyan-400/25" />
-      <span className="absolute left-0 top-1/2 h-px w-full bg-cyan-400/25" />
+      <span className="absolute left-1/2 top-0 h-full w-px bg-brand-400/25" />
+      <span className="absolute left-0 top-1/2 h-px w-full bg-brand-400/25" />
       <span
-        className="pointer-events-none absolute h-5 w-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-cyan-300"
-        style={{ left: `${50 + x * 50}%`, top: `${50 + y * 50}%`, boxShadow: "0 0 12px #22d3ee", background: "rgba(34,211,238,0.25)" }}
+        className="pointer-events-none absolute h-5 w-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-brand-300"
+        style={{ left: `${50 + x * 50}%`, top: `${50 + y * 50}%`, boxShadow: "0 0 12px #f2b13d", background: "rgba(242,177,61,0.25)" }}
       />
-      <span className="absolute bottom-1 right-2 text-[9px] font-semibold tracking-[0.14em] text-cyan-300/60">PAN ↔ · TILT ↕</span>
+      <span className="absolute bottom-1 right-2 text-[9px] font-semibold tracking-[0.14em] text-brand-300/60">PAN ↔ · TILT ↕</span>
     </div>
   );
 }
 
 // ---------------------------------------------------------------- touchscreen chip
 
-export function Chip({ on, onClick, children, color = "#22d3ee" }: { on: boolean; onClick: () => void; children: ReactNode; color?: string }) {
+export function Chip({ on, onClick, children, color = "#f2b13d" }: { on: boolean; onClick: () => void; children: ReactNode; color?: string }) {
   return (
     <button
       type="button"

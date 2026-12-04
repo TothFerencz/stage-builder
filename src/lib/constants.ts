@@ -85,7 +85,7 @@ export const FX_RATES: { id: number; label: string }[] = [
 
 /** Display metadata for effect machine kinds. */
 export const SFX_META: { kind: SfxKind; label: string; color: string }[] = [
-  { kind: "confetti", label: "Confetti", color: "#e879f9" },
+  { kind: "confetti", label: "Confetti", color: "#4ade80" },
   { kind: "co2", label: "CO2", color: "#7dd3fc" },
   { kind: "spark", label: "Sparks", color: "#fbbf24" },
   { kind: "flame", label: "Flame", color: "#f97316" },

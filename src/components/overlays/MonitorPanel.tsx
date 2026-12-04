@@ -91,6 +91,7 @@ export function HealthChip({ onClick }: { onClick: () => void }) {
 export default function MonitorPanel({ onClose }: { onClose: () => void }) {
   const s = useSnapshot();
   const [setting, setSetting] = useState<QualitySetting>(monitor.setting);
+  const [eco, setEco] = useState(monitor.eco);
 
   const stat = (icon: React.ReactNode, label: string, value: string, warn?: boolean) => (
     <div className="flex items-center gap-2 rounded-lg bg-white/[0.03] px-2.5 py-2">
@@ -159,6 +160,21 @@ export default function MonitorPanel({ onClose }: { onClose: () => void }) {
                 { id: "low", label: "Low" },
               ]}
             />
+            <label className="mt-2 flex cursor-pointer items-center justify-between rounded-lg border border-white/[0.06] bg-black/20 px-2.5 py-2 text-[11.5px] text-zinc-300">
+              <span>
+                Eco mode
+                <span className="block text-[10.5px] text-zinc-500">30 fps, 1× resolution, no bloom – less heat and battery</span>
+              </span>
+              <input
+                type="checkbox"
+                checked={eco}
+                onChange={(e) => {
+                  setEco(e.target.checked);
+                  monitor.setEco(e.target.checked);
+                }}
+                className="h-4 w-4 accent-[#f2b13d]"
+              />
+            </label>
             <p className="mt-1.5 text-[10.5px] leading-4 text-zinc-500">
               In auto mode, sustained low FPS lowers quality (bloom, resolution, particles, real light sources); it recovers when performance is good. Above 65% memory the undo history is trimmed, above 85% an emergency cleanup runs.
             </p>

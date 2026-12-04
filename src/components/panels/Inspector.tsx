@@ -1,14 +1,60 @@
 "use client";
 
-import { ArrowDown, ArrowUp, Cable, Copy, MousePointerClick, Play, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Cable, Copy, Layers, Lock, LockOpen, MousePointerClick, Play, Trash2, X } from "lucide-react";
 import { CATALOG_BY_TYPE } from "@/lib/catalog";
 import { footprint } from "@/lib/dmx";
 import { engine } from "@/lib/engine";
 import { GROUPS, LED_MODES, SFX_GROUPS } from "@/lib/constants";
-import type { LightProps, SfxProps, StageObject } from "@/lib/types";
-import { useStage } from "@/store/useStage";
+import { musicalRate, rateLabel } from "@/lib/fx";
+import { clearLayer, LAYER_LABEL, layerName } from "@/lib/lightPresets";
+import type { LayerSlot, LightProps, SfxProps, StageObject } from "@/lib/types";
+import { canMove, useStage } from "@/store/useStage";
 import { ITEM_ICONS } from "../icons";
 import { Btn, ColorPicker, Empty, NumField, Section, Segmented, Slider, Toggle } from "../ui";
+
+const RATES = [0.25, 0.5, 1, 2, 4];
+
+/** Effect layers running on the fixture(s): rate and remove per layer. */
+function LayerList({ ids, light }: { ids: string[]; light: LightProps }) {
+  const mapLights = useStage((s) => s.mapLights);
+  const layers = light.layers;
+  if (!layers || !Object.keys(layers).length) {
+    return <div className="text-[11px] text-zinc-500">No effect layers. Drag presets from the Presets tab onto the light.</div>;
+  }
+  const setRate = (slot: LayerSlot, speed: number) =>
+    mapLights(ids, (l) => {
+      const cur = l.layers?.[slot];
+      return cur ? { layers: { ...l.layers, [slot]: { ...cur, speed } } } : {};
+    }, `layer-rate-${slot}-${ids.join()}`);
+  return (
+    <div className="space-y-1.5">
+      {(["move", "dim", "color"] as const)
+        .filter((slot) => layers[slot])
+        .map((slot) => (
+          <div key={slot} className="rounded-lg border border-white/[0.06] bg-black/20 p-1.5">
+            <div className="flex items-center gap-2">
+              <span className="w-14 shrink-0 text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-500">{LAYER_LABEL[slot]}</span>
+              <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-zinc-100">{layerName(slot, layers)}</span>
+              <button
+                type="button"
+                title="Remove this layer"
+                onClick={() => mapLights(ids, (l) => clearLayer(l, slot))}
+                className="rounded p-0.5 text-zinc-500 hover:bg-white/[0.06] hover:text-white"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <Segmented
+              className="mt-1"
+              value={String(musicalRate(layers[slot]!.speed))}
+              onChange={(v) => setRate(slot, Number(v))}
+              options={RATES.map((r) => ({ id: String(r), label: rateLabel(r) }))}
+            />
+          </div>
+        ))}
+    </div>
+  );
+}
 
 export function LightControls({ ids, light }: { ids: string[]; light: LightProps }) {
   const updateLights = useStage((s) => s.updateLights);
@@ -18,8 +64,8 @@ export function LightControls({ ids, light }: { ids: string[]; light: LightProps
       <Toggle on={light.on} onChange={(on) => up({ on }, "on")} label={<span>On</span>} />
       <ColorPicker value={light.color} onChange={(color) => up({ color }, "color")} />
       <Slider label="Intensity" value={light.intensity} min={0} max={1} step={0.01} format={(v) => `${Math.round(v * 100)}%`} onChange={(intensity) => up({ intensity }, "int")} />
-      <Slider label="Pan" value={light.pan} min={-180} max={180} unit="°" accent="fuchsia" onChange={(pan) => up({ pan }, "pan")} />
-      <Slider label="Tilt" value={light.tilt} min={-80} max={80} unit="°" accent="fuchsia" onChange={(tilt) => up({ tilt }, "tilt")} />
+      <Slider label="Pan" value={light.pan} min={-180} max={180} unit="°" accent="cool" onChange={(pan) => up({ pan }, "pan")} />
+      <Slider label="Tilt" value={light.tilt} min={-80} max={80} unit="°" accent="cool" onChange={(tilt) => up({ tilt }, "tilt")} />
       <Slider label="Beam angle" value={light.beam} min={2} max={60} unit="°" onChange={(beam) => up({ beam }, "beam")} />
       <Slider
         label="Fixture strobe"
@@ -62,7 +108,7 @@ export function SfxControls({ ids, sfx }: { ids: string[]; sfx: SfxProps }) {
       )}
       <Slider label="Duration" value={sfx.duration} min={0.2} max={10} step={0.1} unit=" s" onChange={(duration) => up({ duration }, "dur")} />
       <Slider label="Power" value={sfx.power} min={0.1} max={1} step={0.01} format={(v) => `${Math.round(v * 100)}%`} accent="amber" onChange={(power) => up({ power }, "pow")} />
-      <Slider label="Launch angle" value={sfx.angle} min={-60} max={60} unit="°" accent="fuchsia" onChange={(angle) => up({ angle }, "ang")} />
+      <Slider label="Launch angle" value={sfx.angle} min={-60} max={60} unit="°" accent="cool" onChange={(angle) => up({ angle }, "ang")} />
       <div>
         <div className="mb-1 text-[11.5px] text-zinc-400">SFX group</div>
         <Segmented value={sfx.group} onChange={(group) => up({ group }, "grp")} options={SFX_GROUPS.map((g) => ({ id: g, label: g }))} />
@@ -80,7 +126,7 @@ function Single({ o }: { o: StageObject }) {
   return (
     <>
       <div className="mx-2 mt-2 flex items-center gap-3 rounded-xl border border-white/[0.06] bg-gradient-to-br from-white/[0.05] to-transparent p-3">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-cyan-400/10 text-cyan-300">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-400/10 text-brand-300">
           <Icon className="h-5 w-5" />
         </div>
         <div className="min-w-0 flex-1">
@@ -94,6 +140,7 @@ function Single({ o }: { o: StageObject }) {
       </div>
 
       <Section title="Placement">
+        <fieldset disabled={!canMove(o)} className="space-y-2.5 disabled:opacity-50">
         <div className="grid grid-cols-3 gap-1.5">
           <NumField label="X" value={o.x} onChange={(x) => up({ x }, "x")} />
           <NumField label="Y" value={o.y} onChange={(y) => up({ y }, "y")} />
@@ -111,6 +158,7 @@ function Single({ o }: { o: StageObject }) {
           unit="°"
           onChange={(v) => up(view === "top" ? { yaw: v } : { rot: v }, "rot")}
         />
+        </fieldset>
         <label className="flex items-center justify-between text-[11.5px] text-zinc-400">
           Body color
           <span className="relative h-6 w-10 overflow-hidden rounded-md ring-1 ring-white/15" style={{ background: o.color }}>
@@ -120,7 +168,7 @@ function Single({ o }: { o: StageObject }) {
       </Section>
 
       {o.led && (
-        <Section title="LED wall content">
+        <Section title="LED content">
           <div className="grid grid-cols-3 gap-1">
             {LED_MODES.map((m) => (
               <Btn key={m.id} size="sm" active={o.led!.mode === m.id} onClick={() => up({ led: { ...o.led!, mode: m.id } }, "led")}>
@@ -130,6 +178,11 @@ function Single({ o }: { o: StageObject }) {
           </div>
           <ColorPicker value={o.led.color} onChange={(color) => up({ led: { ...o.led!, color } }, "ledc")} />
           <Slider label="Brightness" value={o.led.brightness} min={0} max={1} step={0.01} format={(v) => `${Math.round(v * 100)}%`} onChange={(brightness) => up({ led: { ...o.led!, brightness } }, "ledb")} />
+        </Section>
+      )}
+      {o.light && (
+        <Section title="Effect layers" icon={<Layers />}>
+          <LayerList ids={[o.id]} light={o.light} />
         </Section>
       )}
       {o.light && (
@@ -171,8 +224,10 @@ function Single({ o }: { o: StageObject }) {
 export default function Inspector() {
   const objects = useStage((s) => s.objects);
   const selected = useStage((s) => s.selected);
-  const { deleteSelected, duplicateSelected, bringToFront, sendToBack } = useStage.getState();
+  const layoutLocked = useStage((s) => s.layoutLocked);
+  const { deleteSelected, duplicateSelected, bringToFront, sendToBack, lockSelected } = useStage.getState();
   const sel = objects.filter((o) => selected.includes(o.id));
+  const allLocked = sel.length > 0 && sel.every((o) => o.locked);
   const lights = sel.filter((o) => o.light);
   const sfx = sel.filter((o) => o.sfx);
 
@@ -180,7 +235,7 @@ export default function Inspector() {
     return (
       <Empty icon={<MousePointerClick />} title="Nothing selected">
         Click an item, or drag a box to select several. Use the <span className="text-amber-300">yellow</span> handle of a light to aim it, the{" "}
-        <span className="text-cyan-300">blue</span> circle to rotate and the corner to resize.
+        <span className="text-brand-300">circle</span> above an item to rotate it and the corner square to resize.
       </Empty>
     );
   }
@@ -198,10 +253,19 @@ export default function Inspector() {
         <Btn onClick={sendToBack} title="Send to back">
           <ArrowDown />
         </Btn>
-        <Btn onClick={deleteSelected} variant="danger" title="Delete (Delete)">
+        <Btn onClick={() => lockSelected(!allLocked)} active={allLocked} title={allLocked ? "Unlock: allow moving again" : "Lock in place: cannot be moved, resized or deleted"}>
+          {allLocked ? <Lock /> : <LockOpen />}
+        </Btn>
+        <Btn onClick={deleteSelected} variant="danger" title="Delete (Delete)" disabled={layoutLocked || allLocked}>
           <Trash2 />
         </Btn>
       </div>
+      {(layoutLocked || allLocked) && (
+        <div className="mx-2 mt-2 flex items-center gap-2 rounded-lg border border-brand-400/25 bg-brand-400/[0.07] px-2.5 py-1.5 text-[11px] text-brand-200">
+          <Lock className="h-3.5 w-3.5 shrink-0" />
+          {layoutLocked ? "The layout is locked (L) – light and LED settings stay editable." : "Locked in place – unlock to move or resize."}
+        </div>
+      )}
       {sel.length === 1 ? (
         <Single o={sel[0]} />
       ) : (
@@ -210,9 +274,14 @@ export default function Inspector() {
             <p className="text-xs text-zinc-500">Drag any of them to move them together. Adjust lights and effect machines as a group below.</p>
           </Section>
           {lights.length > 0 && (
+            <>
+            <Section title="Effect layers" icon={<Layers />}>
+              <LayerList ids={lights.map((l) => l.id)} light={lights[0].light!} />
+            </Section>
             <Section title={`Group control · ${lights.length} lights`}>
               <LightControls ids={lights.map((l) => l.id)} light={lights[0].light!} />
             </Section>
+            </>
           )}
           {sfx.length > 0 && (
             <Section title={`Effect machines · ${sfx.length}`}>

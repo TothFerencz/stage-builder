@@ -1,6 +1,7 @@
 import type { Graphics } from "pixi.js";
 import { hexToNum, scaleColor } from "@/lib/fx";
 import { CM } from "@/lib/geometry";
+import { archPoints, bandOf } from "@/lib/shapes";
 import type { StageObject, View2D } from "@/lib/types";
 
 /** Pivot of a fixture head (local cm) and the lens distance from the pivot. */
@@ -48,6 +49,17 @@ function truss(g: Graphics, w: number, h: number, color: number) {
   line(-L / 2, -half, -L / 2, half, t);
   line(L / 2, -half, L / 2, half, t);
 }
+
+const INFRA_ACCENT: Partial<Record<string, number>> = {
+  "power-distro": 0xf87171,
+  "light-console": 0xfacc15,
+  "dmx-node": 0xfacc15,
+  stagebox: 0x34d399,
+  "audio-console": 0x34d399,
+  "amp-rack": 0x34d399,
+  "media-server": 0x60a5fa,
+  "led-processor": 0x60a5fa,
+};
 
 /** Draws the static body in local cm coordinates (centered). */
 export function drawBody(g: Graphics, o: StageObject, view: View2D) {
@@ -134,10 +146,61 @@ export function drawBody(g: Graphics, o: StageObject, view: View2D) {
       }
       break;
     }
-    case "ledwall": {
+    case "ledwall":
+    case "led-pillar": {
       g.rect(x0 - 3, y0 - 3, w + 6, h + 6).fill(0x09090c).stroke({ width: 3, color: 0x2e2e38 });
       break;
     }
+    case "led-arch": {
+      if (view === "front") {
+        const pts = archPoints(o.w, o.h).flatMap(([px, py]) => [px * CM, h / 2 - py * CM]);
+        g.poly(pts).fill(0x09090c).stroke({ width: 3, color: 0x2e2e38 });
+      } else g.rect(x0, y0, w, h).fill(0x09090c).stroke({ width: 3, color: 0x2e2e38 });
+      break;
+    }
+    case "led-ring": {
+      if (view === "front") {
+        const b = bandOf(o.w, o.h) * CM;
+        g.ellipse(0, 0, w / 2 + 3, h / 2 + 3).fill(0x09090c).ellipse(0, 0, w / 2 - b - 3, h / 2 - b - 3).cut();
+        g.ellipse(0, 0, w / 2 + 3, h / 2 + 3).stroke({ width: 3, color: 0x2e2e38 });
+      } else g.rect(x0, y0, w, h).fill(0x09090c).stroke({ width: 3, color: 0x2e2e38 });
+      break;
+    }
+    case "deco-tower": {
+      if (view === "front") {
+        const roof = h * 0.28;
+        const bodyTop = y0 + roof;
+        g.rect(x0 + w * 0.08, bodyTop, w * 0.84, h - roof).fill(col).stroke({ width: 2, color: scaleColor(col, 0.6) });
+        for (let i = 0; i < 4; i++) g.rect(x0 + w * 0.04 + (w * 0.92 * i) / 4, bodyTop - w * 0.08, (w * 0.92) / 8, w * 0.1).fill(col);
+        g.poly([x0 - w * 0.02, bodyTop - w * 0.06, 0, y0, w / 2 + w * 0.02, bodyTop - w * 0.06]).fill(scaleColor(col, 0.55));
+        for (let y = bodyTop + h * 0.12; y < h / 2 - h * 0.1; y += h * 0.16) g.roundRect(-w * 0.06, y, w * 0.12, h * 0.06, 3).fill({ color: 0xffc46b, alpha: 0.85 });
+      } else {
+        g.circle(0, 0, Math.min(w, h) / 2).fill(col).stroke({ width: 2, color: scaleColor(col, 0.6) });
+        g.circle(0, 0, Math.min(w, h) * 0.12).fill(scaleColor(col, 0.55));
+      }
+      break;
+    }
+    case "deco-pyramid": {
+      if (view === "front") {
+        g.poly([x0, h / 2, 0, y0, w / 2, h / 2]).fill(col).stroke({ width: 2, color: 0xfff2cc, alpha: 0.6 });
+      } else {
+        g.rect(x0, y0, w, h).fill(col).stroke({ width: 2, color: 0xfff2cc, alpha: 0.5 });
+        g.moveTo(x0, y0).lineTo(w / 2, h / 2).moveTo(w / 2, y0).lineTo(x0, h / 2).stroke({ width: 1.5, color: 0xfff2cc, alpha: 0.4 });
+      }
+      break;
+    }
+    case "deco-tree": {
+      if (view === "front") {
+        g.rect(-w * 0.07, y0 + h * 0.45, w * 0.14, h * 0.55).fill(0x4a3424);
+        g.circle(0, y0 + h * 0.42, w * 0.42).fill(col);
+        g.circle(-w * 0.22, y0 + h * 0.3, w * 0.28).fill(scaleColor(col, 1.15));
+        g.circle(w * 0.2, y0 + h * 0.22, w * 0.3).fill(scaleColor(col, 1.25));
+      } else {
+        g.circle(0, 0, Math.min(w, h) / 2).fill(col).stroke({ width: 2, color: scaleColor(col, 0.6) });
+      }
+      break;
+    }
+    case "laser":
     case "moving-head":
     case "wash": {
       if (view === "front") {
@@ -179,12 +242,33 @@ export function drawBody(g: Graphics, o: StageObject, view: View2D) {
       }
       break;
     }
+    case "power-distro":
+    case "light-console":
+    case "dmx-node":
+    case "stagebox":
+    case "audio-console":
+    case "amp-rack":
+    case "media-server":
+    case "led-processor": {
+      const accent = INFRA_ACCENT[o.type] ?? 0xf472b6;
+      g.roundRect(x0, y0, w, h, 3).fill(col).stroke({ width: 1.5, color: 0x4a4a56 });
+      if (view === "front") {
+        const rows = Math.max(1, Math.min(6, Math.round(h / 9)));
+        for (let i = 0; i < rows; i++) {
+          const y = y0 + (h / rows) * (i + 0.5);
+          g.rect(x0 + w * 0.12, y - 1, w * 0.76, 2).fill({ color: i === 0 ? accent : 0x3a3a44, alpha: i === 0 ? 0.9 : 1 });
+        }
+      } else {
+        g.rect(x0 + 2, y0 + h - 4, w - 4, 2.5).fill({ color: accent, alpha: 0.85 });
+      }
+      break;
+    }
     case "confetti":
     case "co2":
     case "fog":
     case "spark":
     case "flame": {
-      const accent = { confetti: 0xe879f9, co2: 0x7dd3fc, fog: 0xa5b4fc, spark: 0xfbbf24, flame: 0xf97316 }[o.type];
+      const accent = { confetti: 0x4ade80, co2: 0x7dd3fc, fog: 0xcbd5e1, spark: 0xfbbf24, flame: 0xf97316 }[o.type];
       if (view === "front") {
         if (o.type === "confetti") {
           const ang = ((o.sfx?.angle ?? 0) * Math.PI) / 180;

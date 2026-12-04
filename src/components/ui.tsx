@@ -1,9 +1,34 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { ChevronDown } from "lucide-react";
+import { type ReactNode, useState } from "react";
 
 export function cx(...c: (string | false | null | undefined)[]) {
   return c.filter(Boolean).join(" ");
+}
+
+// collapsed panel sections, remembered across reloads (keyed by section title)
+const SECTIONS_KEY = "stage-builder:collapsed-sections";
+let collapsedCache: Set<string> | null = null;
+function collapsedSet(): Set<string> {
+  if (!collapsedCache) {
+    try {
+      collapsedCache = new Set(JSON.parse(localStorage.getItem(SECTIONS_KEY) || "[]"));
+    } catch {
+      collapsedCache = new Set();
+    }
+  }
+  return collapsedCache;
+}
+function setCollapsed(id: string, v: boolean) {
+  const s = collapsedSet();
+  if (v) s.add(id);
+  else s.delete(id);
+  try {
+    localStorage.setItem(SECTIONS_KEY, JSON.stringify([...s]));
+  } catch {
+    /* storage full / disabled */
+  }
 }
 
 export function Section({
@@ -11,22 +36,45 @@ export function Section({
   children,
   right,
   icon,
+  collapsible = true,
 }: {
   title: string;
   children: ReactNode;
   right?: ReactNode;
   icon?: ReactNode;
+  collapsible?: boolean;
 }) {
+  // counts in titles ("Devices · 4") must not change the key
+  const key = title.replace(/\d+/g, "#");
+  const [open, setOpen] = useState(() => !collapsible || !collapsedSet().has(key));
+  const toggle = () => {
+    setCollapsed(key, open);
+    setOpen(!open);
+  };
   return (
     <section className="mx-2 my-2 rounded-xl border border-white/[0.06] bg-white/[0.025] p-3">
-      <div className="mb-2.5 flex items-center justify-between gap-2">
-        <h3 className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.16em] text-zinc-400">
-          {icon && <span className="text-zinc-500 [&>svg]:h-3.5 [&>svg]:w-3.5">{icon}</span>}
-          {title}
-        </h3>
-        {right}
+      <div className={cx("flex items-center justify-between gap-2", open && "mb-2.5")}>
+        {collapsible ? (
+          <button
+            type="button"
+            onClick={toggle}
+            aria-expanded={open}
+            title={open ? "Collapse" : "Expand"}
+            className="-m-1 flex min-w-0 flex-1 items-center gap-1.5 rounded-md p-1 text-left text-[10.5px] font-semibold uppercase tracking-[0.16em] text-zinc-400 hover:text-zinc-200"
+          >
+            <ChevronDown className={cx("h-3.5 w-3.5 shrink-0 text-zinc-600 transition-transform", !open && "-rotate-90")} />
+            {icon && <span className="text-zinc-500 [&>svg]:h-3.5 [&>svg]:w-3.5">{icon}</span>}
+            <span className="truncate">{title}</span>
+          </button>
+        ) : (
+          <h3 className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.16em] text-zinc-400">
+            {icon && <span className="text-zinc-500 [&>svg]:h-3.5 [&>svg]:w-3.5">{icon}</span>}
+            {title}
+          </h3>
+        )}
+        {open && right}
       </div>
-      <div className="space-y-2.5">{children}</div>
+      {open && <div className="space-y-2.5">{children}</div>}
     </section>
   );
 }
@@ -40,7 +88,7 @@ export function Slider({
   unit = "",
   onChange,
   format,
-  accent = "cyan",
+  accent = "brand",
 }: {
   label: string;
   value: number;
@@ -50,10 +98,10 @@ export function Slider({
   unit?: string;
   onChange: (v: number) => void;
   format?: (v: number) => string;
-  accent?: "cyan" | "fuchsia" | "amber";
+  accent?: "brand" | "cool" | "amber";
 }) {
   const pct = ((value - min) / (max - min)) * 100;
-  const color = { cyan: "#22d3ee", fuchsia: "#e879f9", amber: "#fbbf24" }[accent];
+  const color = { brand: "#f2b13d", cool: "#93c5fd", amber: "#fbbf24" }[accent];
   return (
     <label className="block">
       <div className="mb-1 flex justify-between text-[11.5px] text-zinc-400">
@@ -96,7 +144,7 @@ export function NumField({
   return (
     <label
       className={cx(
-        "flex items-center gap-1.5 rounded-lg border border-white/[0.06] bg-black/30 px-2 py-1 text-xs focus-within:border-cyan-400/50",
+        "flex items-center gap-1.5 rounded-lg border border-white/[0.06] bg-black/30 px-2 py-1 text-xs focus-within:border-brand-400/50",
         className,
       )}
     >
@@ -151,9 +199,9 @@ export function Btn({
         "inline-flex items-center justify-center gap-1.5 rounded-lg font-medium transition-all disabled:pointer-events-none disabled:opacity-35 [&>svg]:h-3.5 [&>svg]:w-3.5 [&>svg]:shrink-0",
         size === "sm" ? "px-2 py-1 text-[11px]" : "px-2.5 py-1.5 text-xs",
         active
-          ? "bg-cyan-400 text-zinc-950 shadow-[0_0_16px_-2px_rgba(34,211,238,0.6)]"
+          ? "bg-brand-400 text-zinc-950 shadow-[0_0_16px_-4px_rgba(242,177,61,0.55)]"
           : variant === "primary"
-            ? "bg-gradient-to-r from-fuchsia-500 to-cyan-500 text-white shadow-[0_0_18px_-4px_rgba(217,70,239,0.7)] hover:brightness-110"
+            ? "bg-brand-400 text-zinc-950 hover:bg-brand-300"
             : variant === "danger"
               ? "bg-red-500/10 text-red-300 hover:bg-red-500/20"
               : variant === "ghost"
@@ -202,7 +250,7 @@ export function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boo
   return (
     <button type="button" onClick={() => onChange(!on)} className="flex w-full items-center justify-between gap-2 text-xs text-zinc-300">
       {label}
-      <span className={cx("relative h-5 w-9 shrink-0 rounded-full transition-colors", on ? "bg-cyan-400" : "bg-white/10")}>
+      <span className={cx("relative h-5 w-9 shrink-0 rounded-full transition-colors", on ? "bg-brand-400" : "bg-white/10")}>
         <span className={cx("absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all", on ? "left-[18px]" : "left-0.5")} />
       </span>
     </button>
@@ -274,3 +322,8 @@ export function Empty({ icon, title, children }: { icon: ReactNode; title: strin
     </div>
   );
 }
+
+/** Toolbar button look (the strip above the stage view). */
+export const TOOL = "flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors [&>svg]:h-3.5 [&>svg]:w-3.5";
+export const TOOL_ON = "border-brand-400/40 bg-brand-400/10 text-brand-200";
+export const TOOL_OFF = "border-white/[0.07] bg-white/[0.03] text-zinc-400 hover:border-white/15 hover:text-white";

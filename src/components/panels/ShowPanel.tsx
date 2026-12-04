@@ -12,8 +12,13 @@ function Progress() {
   const bar = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let raf = 0;
+    let last = -1;
     const loop = () => {
-      if (bar.current) bar.current.style.width = `${engine.showProgress() * 100}%`;
+      const v = Math.round(engine.showProgress() * 500) / 500;
+      if (bar.current && v !== last) {
+        last = v;
+        bar.current.style.transform = `scaleX(${v})`;
+      }
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
@@ -21,7 +26,7 @@ function Progress() {
   }, []);
   return (
     <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
-      <div ref={bar} className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-fuchsia-500" />
+      <div ref={bar} className="h-full w-full origin-left scale-x-0 rounded-full bg-brand-400" />
     </div>
   );
 }
@@ -41,7 +46,7 @@ export default function ShowPanel() {
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm font-semibold text-white">{cur.name}</div>
                 <div className="text-[11px] text-zinc-400">
-                  {show!.step + 1}/{cur.steps.length} · <span className="text-cyan-300">{step.label ?? "step"}</span> · {step.beats} beats
+                  {show!.step + 1}/{cur.steps.length} · <span className="text-brand-300">{step.label ?? "step"}</span> · {step.beats} beats
                 </div>
               </div>
               <Btn variant="danger" onClick={() => engine.stopShow()}>
@@ -55,7 +60,7 @@ export default function ShowPanel() {
                 <span
                   key={i}
                   title={st.label}
-                  className={cx("h-1 flex-1 rounded-full", i === show!.step ? "bg-cyan-300" : i < show!.step ? "bg-white/30" : "bg-white/10")}
+                  className={cx("h-1 flex-1 rounded-full", i === show!.step ? "bg-brand-300" : i < show!.step ? "bg-white/30" : "bg-white/10")}
                 />
               ))}
             </div>

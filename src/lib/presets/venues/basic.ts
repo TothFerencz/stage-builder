@@ -1,6 +1,6 @@
-import { builder, cue, inGroup, type PresetResult } from "../builder";
+import { builder, type Venue } from "../builder";
 
-export function basic(): PresetResult {
+export function basic(): Venue {
   const { objs, add } = builder();
   add("stage", -4, 0, 0, { w: 4, d: 8 });
   add("stage", 0, 0, 0, { w: 4, d: 8 });
@@ -34,20 +34,5 @@ export function basic(): PresetResult {
   [-5, 5].forEach((x) => add("co2", x, 3.6, 1.2, { sfx: { group: "1" } }));
   add("confetti", 0, 3.6, 1.2, { sfx: { group: "2" } });
   add("fog", 2.5, -2.8, 1.2);
-
-  const cues = [
-    cue(objs, "Opening", "Digit1", "#3b82f6", 2, (o) => (inGroup(o, "B") ? { color: "#1d4ed8", intensity: 0.8 } : null), { haze: 0.7 }),
-    cue(objs, "Groove", "Digit2", "#e879f9", 1, (o, L) => ({ intensity: inGroup(o, "D") ? 0.6 : L.intensity }), { movement: "sweep", speed: 0.6 }),
-    cue(
-      objs,
-      "Drop!",
-      "Digit3",
-      "#facc15",
-      0,
-      () => ({ intensity: 1 }),
-      { rainbow: true, chase: true, movement: "ballyhoo", speed: 1.5 },
-      (o) => !!o.sfx && o.sfx.kind !== "fog",
-    ),
-  ];
-  return { objects: objs, fx: { haze: 0.55 }, cues };
+  return { objects: objs, fx: { haze: 0.55 } };
 }

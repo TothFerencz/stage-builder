@@ -49,14 +49,15 @@ export class LedWallSprite {
     this.ctx.putImageData(this.img!, 0, 0);
     this.source.update();
 
+    // scale from the known cell grid: the texture frame may lag behind a resize, so never derive it from `width`
     const w = o.w * CM;
     if (top) {
-      this.sprite.width = w;
-      this.sprite.height = 5;
-      this.sprite.position.set(0, (o.d * CM) / 2 - 2.5);
+      // seen from above the wall is its footprint: a thin strip lit along the front face
+      const d = Math.max(4, o.d * CM);
+      this.sprite.scale.set(w / cols, d / rows);
+      this.sprite.position.set(0, 0);
     } else {
-      this.sprite.width = w - GAP;
-      this.sprite.height = o.h * CM - GAP;
+      this.sprite.scale.set((w - GAP) / cols, (o.h * CM - GAP) / rows);
       this.sprite.position.set(0, 0);
     }
   }
@@ -68,6 +69,10 @@ export class LedWallSprite {
     this.canvas.height = rows;
     this.img = this.ctx.createImageData(cols, rows);
     this.source.resize(cols, rows, 1);
+    // fresh texture so its frame matches the new canvas size
+    const old = this.sprite.texture;
+    this.sprite.texture = new Texture({ source: this.source });
+    old.destroy(false);
   }
 
   destroy() {

@@ -77,11 +77,11 @@ export default function ProgrammerSection({ fixtures, msg, say }: { fixtures: St
   const keys = ["7", "8", "9", "THRU", "CLR", "4", "5", "6", "+", "@", "1", "2", "3", "-", "FULL", "0", "OUT", "HIGH", "ENTER"];
 
   return (
-    <Module title="Command line · encoders" style={{ width: 372 }} accent="#a78bfa">
+    <Module title="Command line · encoders" style={{ width: 372 }} accent="#60a5fa">
       <Oled className="mb-2.5 h-[44px] px-2.5 py-1.5">
         <div className="truncate text-[13px]">
-          <span className="text-violet-300">CMD ›</span> {tokens.join(" ")}
-          <span className="animate-pulse text-cyan-300">▍</span>
+          <span className="text-brand-300">CMD ›</span> {tokens.join(" ")}
+          <span className="animate-pulse text-brand-300">▍</span>
         </div>
         <div className="truncate text-[10.5px] text-amber-200">{msg || `${selected.length} selected · ${fixtures.length} fixtures`}</div>
       </Oled>
@@ -107,7 +107,7 @@ export default function ProgrammerSection({ fixtures, msg, say }: { fixtures: St
         />
         <Encoder
           label="ZOOM"
-          color="#a78bfa"
+          color="#60a5fa"
           ring={first ? (first.beam - 2) / 58 : null}
           value={first ? `${Math.round(first.beam)}°` : "—"}
           onDelta={(d) => enc("zoom", (l) => ({ beam: clamp(l.beam + d * 0.15, 2, 60) }))}
@@ -120,7 +120,7 @@ export default function ProgrammerSection({ fixtures, msg, say }: { fixtures: St
             w={k === "ENTER" ? 130 : 63}
             h={33}
             className={k === "ENTER" ? "col-span-2" : undefined}
-            led={k === "ENTER" ? "#4ade80" : k === "CLR" || k === "OUT" ? "#f87171" : /^\d$/.test(k) ? "#94a3b8" : "#a78bfa"}
+            led={k === "ENTER" ? "#4ade80" : k === "CLR" || k === "OUT" ? "#f87171" : /^\d$/.test(k) ? "#94a3b8" : "#60a5fa"}
             lit={k === "ENTER" && tokens.length > 0}
             onClick={() => press(k)}
           >

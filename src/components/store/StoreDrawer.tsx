@@ -94,8 +94,8 @@ export default function StoreDrawer({ open, onClose }: { open: boolean; onClose:
       <div className="flex items-start justify-between gap-2 px-4 pb-2 pt-3.5">
         <div>
           <div className="flex items-center gap-2 text-[15px] font-semibold text-white">
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-fuchsia-500 to-cyan-400">
-              <Store className="h-4 w-4 text-white" />
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-brand-400">
+              <Store className="h-4 w-4 text-zinc-950" />
             </span>
             Store
           </div>
@@ -107,7 +107,7 @@ export default function StoreDrawer({ open, onClose }: { open: boolean; onClose:
       </div>
 
       <div className="px-3">
-        <div className="flex items-center gap-2 rounded-lg border border-white/[0.07] bg-black/30 px-2.5 py-1.5 focus-within:border-cyan-400/40">
+        <div className="flex items-center gap-2 rounded-lg border border-white/[0.07] bg-black/30 px-2.5 py-1.5 focus-within:border-brand-400/40">
           <Search className="h-3.5 w-3.5 text-zinc-500" />
           <input
             ref={searchRef}

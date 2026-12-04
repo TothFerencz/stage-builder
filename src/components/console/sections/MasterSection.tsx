@@ -8,7 +8,7 @@ import { CoverSwitch, Fader, Key, Module, Oled, Silk } from "../parts";
 
 /** Section 5: armed SFX keys, grand master fader and DBO. */
 const SFX_KEYS: { kind: SfxKind; n: string; c: string }[] = [
-  { kind: "confetti", n: "Confetti", c: "#e879f9" },
+  { kind: "confetti", n: "Confetti", c: "#4ade80" },
   { kind: "co2", n: "CO2", c: "#7dd3fc" },
   { kind: "spark", n: "Spark", c: "#fbbf24" },
   { kind: "flame", n: "Flame", c: "#f97316" },

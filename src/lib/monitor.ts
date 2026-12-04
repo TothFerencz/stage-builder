@@ -14,17 +14,26 @@ export interface QualityProfile {
   pixelRatio: number;
   spotLights: number;
   ledEvery: number; // update LED walls every n-th frame
+  crowd: number; // max 3D audience members
+  crowdEvery: number; // animate the crowd every n-th frame
   haze2d: boolean;
 }
 
 export const PROFILES: Record<QualityLevel, QualityProfile> = {
-  high: { maxParticles: 5000, bloom: true, pixelRatio: 1.5, spotLights: 14, ledEvery: 2, haze2d: true },
-  medium: { maxParticles: 2500, bloom: true, pixelRatio: 1.25, spotLights: 8, ledEvery: 3, haze2d: true },
-  low: { maxParticles: 1000, bloom: false, pixelRatio: 1, spotLights: 4, ledEvery: 4, haze2d: false },
+  high: { maxParticles: 5000, bloom: true, pixelRatio: 1.5, spotLights: 14, ledEvery: 2, haze2d: true, crowd: 1600, crowdEvery: 1 },
+  medium: { maxParticles: 2500, bloom: true, pixelRatio: 1.25, spotLights: 8, ledEvery: 3, haze2d: true, crowd: 900, crowdEvery: 2 },
+  low: { maxParticles: 1000, bloom: false, pixelRatio: 1, spotLights: 4, ledEvery: 4, haze2d: false, crowd: 400, crowdEvery: 3 },
 };
+
+const ECO_PROFILES = Object.fromEntries(
+  (Object.keys(PROFILES) as QualityLevel[]).map((k) => [k, { ...PROFILES[k], bloom: false, pixelRatio: 1 }]),
+) as Record<QualityLevel, QualityProfile>;
 
 const LEVELS: QualityLevel[] = ["low", "medium", "high"];
 const QUALITY_KEY = "stage-builder:quality";
+const ECO_KEY = "stage-builder:eco";
+/** Eco mode: frame cap, 1× resolution, no bloom – for laptops on battery. */
+const ECO_FPS = 30;
 const HISTORY = 120; // samples (1 / s)
 
 export interface MonitorSnapshot {
@@ -58,6 +67,8 @@ interface PerfMemory {
 
 class Monitor {
   setting: QualitySetting = "auto";
+  /** Eco mode (see ECO_FPS). */
+  eco = false;
   level: QualityLevel = "high";
   private frames: number[] = [];
   private lastSample = 0;
@@ -86,6 +97,7 @@ class Monitor {
     try {
       const saved = localStorage.getItem(QUALITY_KEY) as QualitySetting | null;
       if (saved && ["auto", "high", "medium", "low"].includes(saved)) this.setSetting(saved, false);
+      this.eco = localStorage.getItem(ECO_KEY) === "1";
     } catch {
       /* localStorage unavailable */
     }
@@ -100,7 +112,25 @@ class Monitor {
   }
 
   get profile(): QualityProfile {
-    return PROFILES[this.level];
+    const p = PROFILES[this.level];
+    return this.eco ? ECO_PROFILES[this.level] : p;
+  }
+
+  /** Frame-rate cap for the renderers; 0 = none. */
+  get fpsCap(): number {
+    return this.eco ? ECO_FPS : 0;
+  }
+
+  setEco(on: boolean) {
+    this.eco = on;
+    this.lowSince = 0;
+    this.highSince = 0;
+    try {
+      localStorage.setItem(ECO_KEY, on ? "1" : "0");
+    } catch {
+      /* storage unavailable */
+    }
+    this.emit();
   }
 
   setSetting(s: QualitySetting, persist = true) {
@@ -166,11 +196,13 @@ class Monitor {
 
     // --- automatic quality ---
     if (this.setting === "auto" && document.visibilityState === "visible") {
-      if (fps < 38) {
+      // measured against the cap in eco mode (30 fps there is the target, not a problem)
+      const target = this.fpsCap || 60;
+      if (fps < target * 0.63) {
         this.highSince = 0;
         if (!this.lowSince) this.lowSince = now;
         if (now - this.lowSince > 3000 && now - this.lastChange > 5000) this.step(-1, `Low FPS (${Math.round(fps)}) – quality reduced`);
-      } else if (fps > 56) {
+      } else if (fps > target * 0.93) {
         this.lowSince = 0;
         if (!this.highSince) this.highSince = now;
         if (now - this.highSince > 15000 && now - this.lastChange > 15000) this.step(1);

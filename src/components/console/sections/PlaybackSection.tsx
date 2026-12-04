@@ -112,8 +112,25 @@ export default function PlaybackSection({ say }: { say: (m: string) => void }) {
             led="#f87171"
             onClick={() => {
               const s = useStage.getState();
-              s.setCues([...s.cues, captureCue(s.objects)]);
-              say(`CUE ${s.cues.length + 1} RECORDED`);
+              const active = s.cues.find((cue) => cue.id === s.activeCue);
+              if (active) {
+                // REC while a cue is active stores the live console state back
+                // into that cue, retaining its name, key, fade and triggers.
+                s.updateCue(active.id, captureCue(s.objects, {
+                  id: active.id,
+                  name: active.name,
+                  key: active.key,
+                  fade: active.fade,
+                  color: active.color,
+                  fire: active.fire,
+                  fx: active.fx ?? undefined,
+                  includeFx: active.fx !== null,
+                }));
+                say(`CUE ${active.name.toUpperCase()} UPDATED`);
+              } else {
+                s.setCues([...s.cues, captureCue(s.objects)]);
+                say(`CUE ${s.cues.length + 1} RECORDED`);
+              }
             }}
           >
             ● Rec
@@ -126,7 +143,7 @@ export default function PlaybackSection({ say }: { say: (m: string) => void }) {
           <Key w={110} h={30} led="#f87171" lit={!!show} onClick={() => engine.stopShow()}>
             Show stop
           </Key>
-          <Oled className="flex h-[30px] w-[110px] items-center justify-center text-[12px] font-semibold text-violet-200">{bpm} BPM</Oled>
+          <Oled className="flex h-[30px] w-[110px] items-center justify-center text-[12px] font-semibold text-brand-200">{bpm} BPM</Oled>
         </div>
       </div>
     </Module>

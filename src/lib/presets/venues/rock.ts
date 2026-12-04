@@ -1,6 +1,6 @@
-import { aimAt, builder, cue, inGroup, sfxIs, type PresetResult } from "../builder";
+import { laserRow, aimAt, builder, type Venue } from "../builder";
 
-export function rock(): PresetResult {
+export function rock(): Venue {
   const { objs, add, row } = builder();
   const H = 1.4;
   [-3, 3].forEach((x) => add("stage", x, 0, 0, { w: 6, d: 8, h: H }));
@@ -30,11 +30,6 @@ export function rock(): PresetResult {
   [-2, 2].forEach((x) => add("spark", x, -0.6, H, { sfx: { group: "3" } }));
   add("fog", -4.5, -3, H);
 
-  const cues = [
-    cue(objs, "Riff", "Digit1", "#dc2626", 0.5, (o) => (inGroup(o, "B") || inGroup(o, "D") ? {} : null), { chase: true, target: "B", speed: 1.2 }),
-    cue(objs, "Chorus", "Digit2", "#f59e0b", 0.3, (o) => (inGroup(o, "A") ? { color: "#fde68a" } : { color: "#f59e0b" }), { movement: "fan", speed: 1 }),
-    cue(objs, "Guitar solo", "Digit3", "#fff7e0", 1.5, (o) => (inGroup(o, "C") ? { intensity: 1 } : inGroup(o, "D") ? { intensity: 0.25, color: "#450a0a" } : null), { haze: 0.8 }, (o) => sfxIs(o, "spark")),
-    cue(objs, "Flames", "Digit4", "#f97316", 0, () => ({ color: "#ef4444", intensity: 1 }), { strobe: true, strobeRate: 10 }, (o) => sfxIs(o, "flame")),
-  ];
-  return { objects: objs, fx: { haze: 0.55 }, cues };
+  laserRow(add, 4, -5, 5, 3.9, H, "#ef4444", 75);
+  return { objects: objs, fx: { haze: 0.55 } };
 }

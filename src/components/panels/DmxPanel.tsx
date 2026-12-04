@@ -25,16 +25,25 @@ function Monitor({ highlight }: { highlight: Set<number> }) {
     c.width = COLS * (S + G);
     c.height = 16 * (S + G);
     let raf = 0;
+    let frame = 0;
+    const prev = new Int16Array(512).fill(-1);
     const draw = () => {
-      ctx.clearRect(0, 0, c.width, c.height);
+      raf = requestAnimationFrame(draw);
+      // ~20 updates a second is plenty for a channel overview; only changed cells are repainted
+      if (frame++ % 3) return;
       for (let i = 0; i < 512; i++) {
-        const v = engine.universe[i] / 255;
+        const raw = engine.universe[i];
+        const hi = hl.current.has(i);
+        const key = hi ? raw + 256 : raw;
+        if (prev[i] === key) continue;
+        prev[i] = key;
+        const v = raw / 255;
         const x = (i % COLS) * (S + G);
         const y = Math.floor(i / COLS) * (S + G);
-        ctx.fillStyle = hl.current.has(i) ? `rgba(34,211,238,${0.18 + v * 0.82})` : `rgba(232,121,249,${0.06 + v * 0.9})`;
+        ctx.fillStyle = hl.current.has(i) ? `rgba(242,177,61,${0.18 + v * 0.82})` : `rgba(226,232,240,${0.06 + v * 0.9})`;
+        ctx.clearRect(x, y, S, S);
         ctx.fillRect(x, y, S, S);
       }
-      raf = requestAnimationFrame(draw);
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
@@ -223,12 +232,12 @@ export default function DmxPanel() {
                 onClick={() => select([o.id])}
                 className={cx(
                   "flex w-full items-center gap-2 rounded-lg px-1.5 py-1 text-left text-xs hover:bg-white/[0.05]",
-                  selected.includes(o.id) && "bg-cyan-400/10",
+                  selected.includes(o.id) && "bg-brand-400/10",
                 )}
               >
                 <Icon className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
                 <span className="flex-1 truncate text-zinc-300">{o.name}</span>
-                <span className={cx("font-mono text-[10.5px]", conflicts.has(o.id) ? "text-red-400" : o.dmx ? "text-cyan-300" : "text-zinc-600")}>
+                <span className={cx("font-mono text-[10.5px]", conflicts.has(o.id) ? "text-red-400" : o.dmx ? "text-brand-300" : "text-zinc-600")}>
                   {o.dmx ? `${o.dmx.address}–${o.dmx.address + fp - 1}` : "—"}
                 </span>
               </button>

@@ -53,8 +53,8 @@ function Screen1({ fixtures }: { fixtures: StageObject[] }) {
                     key={f.id}
                     type="button"
                     onClick={() => toggleSelect(f.id)}
-                    className={cx("relative flex flex-col overflow-hidden rounded-md px-1 pb-1 pt-0.5 text-left transition-all active:scale-95", on ? "bg-cyan-400/20" : "bg-white/[0.05] hover:bg-white/[0.09]")}
-                    style={on ? { boxShadow: "inset 0 0 0 1.5px #22d3ee" } : undefined}
+                    className={cx("relative flex flex-col overflow-hidden rounded-md px-1 pb-1 pt-0.5 text-left transition-all active:scale-95", on ? "bg-brand-400/20" : "bg-white/[0.05] hover:bg-white/[0.09]")}
+                    style={on ? { boxShadow: "inset 0 0 0 1.5px #f2b13d" } : undefined}
                   >
                     <span className="h-[3px] w-full rounded-full" style={{ background: L.on ? L.color : "#333", boxShadow: L.on ? `0 0 6px ${L.color}` : undefined }} />
                     <span className="mt-0.5 font-mono text-[12px] font-bold text-white">{pg * PER + i + 1}</span>
@@ -104,7 +104,7 @@ function Screen1({ fixtures }: { fixtures: StageObject[] }) {
                 <Chip on={false} onClick={() => mapLights(targetIds(fixtures), () => ({ color: "#ffffff", intensity: 1, on: true }), "high")}>
                   Highlight
                 </Chip>
-                <Chip on={!!fx.rainbow} color="#e879f9" onClick={() => setFx({ rainbow: !fx.rainbow })}>
+                <Chip on={!!fx.rainbow} color="#fb7185" onClick={() => setFx({ rainbow: !fx.rainbow })}>
                   Rainbow
                 </Chip>
               </div>
@@ -136,7 +136,7 @@ function Screen1({ fixtures }: { fixtures: StageObject[] }) {
             />
             <div className="flex-1 space-y-2.5">
               <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-500">Position {selected.length ? "" : "· all"}</div>
-              <div className="font-mono text-[12px] text-cyan-200">
+              <div className="font-mono text-[12px] text-brand-200">
                 PAN {first ? Math.round(first.pan) : "—"}° · TILT {first ? Math.round(first.tilt) : "—"}°
               </div>
               <div className="grid grid-cols-2 gap-1.5">
@@ -163,7 +163,7 @@ function Screen1({ fixtures }: { fixtures: StageObject[] }) {
               <Chip on={fx.strobe} color="#f8fafc" onClick={() => setFx({ strobe: !fx.strobe })}>
                 Strobe
               </Chip>
-              <Chip on={fx.rainbow} color="#e879f9" onClick={() => setFx({ rainbow: !fx.rainbow })}>
+              <Chip on={fx.rainbow} color="#fb7185" onClick={() => setFx({ rainbow: !fx.rainbow })}>
                 Rainbow
               </Chip>
               <Chip on={fx.chase} onClick={() => setFx({ chase: !fx.chase })}>
@@ -176,7 +176,7 @@ function Screen1({ fixtures }: { fixtures: StageObject[] }) {
             {(
               [
                 ["Dimmer", DIMMER_FX, "dimmerFx", "#fbbf24"],
-                ["Color", COLOR_FX, "colorFx", "#e879f9"],
+                ["Color", COLOR_FX, "colorFx", "#fb7185"],
                 ["Movement", MOVEMENTS, "movement", "#f472b6"],
               ] as const
             ).map(([title, list, key, color]) => (

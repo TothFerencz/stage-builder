@@ -1,6 +1,6 @@
-import { aimAt, builder, cue, inGroup, sfxIs, type PresetResult } from "../builder";
+import { laserRow, aimAt, builder, type Venue } from "../builder";
 
-export function festival(): PresetResult {
+export function festival(): Venue {
   const { objs, add, row } = builder();
   const H = 1.6;
   [-6, 0, 6].forEach((x) => add("stage", x, 0, 0, { w: 6, d: 10, h: H }));
@@ -37,51 +37,7 @@ export function festival(): PresetResult {
   [-11.5, -9.5, 9.5, 11.5].forEach((x) => add("flame", x, 1, H, { sfx: { group: "4" } }));
   [-3, 3].forEach((x) => add("fog", x, -3.9, H, { sfx: { power: 0.8 } }));
 
-  const cues = [
-    cue(objs, "Intro", "Digit1", "#1d4ed8", 2.5, (o) => (inGroup(o, "C") ? { color: "#1e3a8a", intensity: 0.7 } : null), { haze: 0.8 }, () => false, () => ({ mode: "wave", brightness: 0.4 })),
-    cue(
-      objs,
-      "Verse",
-      "Digit2",
-      "#a855f7",
-      1.5,
-      (o) => (inGroup(o, "B") ? null : inGroup(o, "A") ? { intensity: 0.8 } : inGroup(o, "D") ? { intensity: 0.4, color: "#a855f7" } : { color: "#6d28d9" }),
-      { movement: "sweep", speed: 0.5 },
-    ),
-    cue(objs, "Build", "Digit3", "#f8fafc", 0.5, () => ({ color: "#ffffff", intensity: 1 }), { chase: true, speed: 2.2, movement: "fan" }),
-    cue(
-      objs,
-      "DROP",
-      "Digit4",
-      "#facc15",
-      0,
-      () => ({ intensity: 1 }),
-      { rainbow: true, chase: true, movement: "ballyhoo", speed: 1.6 },
-      (o) => sfxIs(o, "co2") || sfxIs(o, "confetti"),
-      () => ({ mode: "rainbow", brightness: 1 }),
-    ),
-    cue(
-      objs,
-      "Fire",
-      "Digit5",
-      "#f97316",
-      0.2,
-      (o) => ({ color: o.x % 2 ? "#ef4444" : "#f97316", intensity: 1 }),
-      { movement: "fan", speed: 1.2, strobe: false },
-      (o) => sfxIs(o, "flame"),
-      () => ({ mode: "pulse", color: "#ea580c" }),
-    ),
-    cue(
-      objs,
-      "Ballad",
-      "Digit6",
-      "#fbbf24",
-      3,
-      (o) => (inGroup(o, "C") ? { color: "#f59e0b", intensity: 0.55 } : inGroup(o, "B") ? { color: "#fff2cc", intensity: 0.7, beam: 8 } : null),
-      { haze: 0.75 },
-      (o) => sfxIs(o, "spark"),
-      () => ({ mode: "solid", color: "#78350f", brightness: 0.5 }),
-    ),
-  ];
-  return { objects: objs, fx: { haze: 0.65 }, cues };
+  laserRow(add, 6, -7.5, 7.5, 4.9, H);
+  laserRow(add, 4, -8.1, 8.1, 3.6, 12.75, "#ef4444", 60);
+  return { objects: objs, fx: { haze: 0.65 } };
 }

@@ -1,6 +1,6 @@
-import { aimAt, builder, cue, inGroup, sfxIs, type PresetResult } from "../builder";
+import { aimAt, builder, type Venue } from "../builder";
 
-export function gala(): PresetResult {
+export function gala(): Venue {
   const { objs, add, row } = builder();
   const H = 0.6;
   add("stage", 0, 0, 0, { w: 8, d: 4, h: H, color: "#f5f5f4", name: "White stage" });
@@ -27,11 +27,5 @@ export function gala(): PresetResult {
   add("confetti", 0, 1.8, H, { sfx: { color: "#ffffff", group: "2" } });
   add("spark", -3.5, 1.6, H, { sfx: { group: "3" } });
   add("spark", 3.5, 1.6, H, { sfx: { group: "3" } });
-  const cues = [
-    cue(objs, "Guest arrival", "Digit1", "#fbbf24", 3, (o) => (inGroup(o, "B") || inGroup(o, "C") ? {} : null), { dimmerFx: "breathe", haze: 0.25 }),
-    cue(objs, "Grand entrance", "Digit2", "#fff7e0", 2, (o) => (inGroup(o, "A") ? { intensity: 1 } : inGroup(o, "C") ? {} : { intensity: 0.3 }), { haze: 0.3 }),
-    cue(objs, "First dance", "Digit3", "#f9a8d4", 2, (o) => (inGroup(o, "D") || inGroup(o, "C") ? { color: "#f9a8d4" } : inGroup(o, "A") ? { intensity: 0.4 } : null), { movement: "circle", speed: 0.4, haze: 0.5 }, (o) => sfxIs(o, "spark")),
-    cue(objs, "Party", "Digit4", "#c084fc", 0.5, () => ({ intensity: 1 }), { colorFx: "colorchase", movement: "figure8", dimmerFx: "pulse" }, (o) => sfxIs(o, "confetti")),
-  ];
-  return { objects: objs, fx: { haze: 0.25 }, cues };
+  return { objects: objs, fx: { haze: 0.25 } };
 }

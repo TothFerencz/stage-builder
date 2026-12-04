@@ -72,15 +72,15 @@ export default function ExecutorSection() {
           );
         })}
         <ExecColumn
-          strip={<Strip top={`${bpm} BPM`} bottom={`rate ${rateLabel(fx.speed)}${follow ? " · FLW" : ""}`} color="#c084fc" />}
+          strip={<Strip top={`${bpm} BPM`} bottom={`rate ${rateLabel(fx.speed)}${follow ? " · FLW" : ""}`} color="#60a5fa" />}
           top={
-            <Key w={60} h={30} led="#c084fc" lit={follow} onClick={() => setBeatFollow(!follow)}>
+            <Key w={60} h={30} led="#60a5fa" lit={follow} onClick={() => setBeatFollow(!follow)}>
               Follow
             </Key>
           }
-          fader={<Fader value={rateIdx / 4} onChange={(x) => setFx({ speed: Math.pow(2, Math.round(x * 4) - 2) })} color="#c084fc" />}
+          fader={<Fader value={rateIdx / 4} onChange={(x) => setFx({ speed: Math.pow(2, Math.round(x * 4) - 2) })} color="#60a5fa" />}
           bottom={
-            <Key w={60} h={34} led="#c084fc" onDown={() => engine.tap()}>
+            <Key w={60} h={34} led="#60a5fa" onDown={() => engine.tap()}>
               <span className="flex items-center gap-1">
                 <BeatLamp className="h-1.5 w-1.5" />
                 Tap

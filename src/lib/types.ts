@@ -1,4 +1,11 @@
-export type ViewMode = "front" | "top" | "3d";
+/** "plan": schematic top view for cabling (power, DMX, audio, video, network). */
+export type ViewMode = "front" | "top" | "3d" | "plan";
+/** Venue built around the rig in the 3D view. */
+export type SceneKind = "studio" | "festival" | "arena" | "club" | "theatre";
+/** "auto" follows the preset the project came from. */
+export type SceneSetting = SceneKind | "auto";
+/** 3D camera: free orbit, or a fixed eye point you can look around from. */
+export type CamSpot = "orbit" | "stage" | "crowd" | "foh";
 export type View2D = "front" | "top";
 
 export type LightKind = "moving" | "spot" | "wash" | "par" | "bar";
@@ -23,7 +30,39 @@ export type ItemType =
   | "co2"
   | "fog"
   | "spark"
-  | "flame";
+  | "flame"
+  | "led-arch"
+  | "led-pillar"
+  | "led-ring"
+  | "laser"
+  | "deco-tower"
+  | "deco-pyramid"
+  | "deco-tree"
+  | "power-distro"
+  | "light-console"
+  | "dmx-node"
+  | "stagebox"
+  | "audio-console"
+  | "amp-rack"
+  | "media-server"
+  | "led-processor";
+
+/** Signal or power a cable carries. */
+export type CableKind = "power" | "dmx" | "audio" | "video" | "network";
+
+/**
+ * A cable from an upstream device (source output) to a downstream device (input).
+ * Fixtures pass power and DMX on through their THRU port, so chains are cables
+ * from one fixture to the next.
+ */
+export interface Cable {
+  id: string;
+  kind: CableKind;
+  from: string;
+  to: string;
+  /** Fixed length (m); missing: measured from the layout and rounded to stock lengths. */
+  length?: number;
+}
 
 export type LedMode =
   | "off"
@@ -54,6 +93,34 @@ export interface LightProps {
   group: string;
   /** Per-fixture strobe (Hz), 0 = off. */
   strobe?: number;
+  /** Effect layers of this fixture; each one replaces the global effect for its attribute. */
+  layers?: LightLayers;
+}
+
+/** Attribute a fixture effect layer drives. */
+export type LayerSlot = "move" | "dim" | "color";
+
+export interface MoveLayer {
+  effect: Exclude<Movement, "none">;
+  /** Rate relative to the tempo (¼…4). */
+  speed: number;
+  /** Amplitude scale (1 = default size). */
+  size: number;
+}
+export interface DimLayer {
+  effect: Exclude<DimmerFx, "none"> | "chase";
+  speed: number;
+}
+export interface ColorLayer {
+  effect: Exclude<ColorFx, "none"> | "rainbow";
+  speed: number;
+  colorA?: string;
+  colorB?: string;
+}
+export interface LightLayers {
+  move?: MoveLayer;
+  dim?: DimLayer;
+  color?: ColorLayer;
 }
 
 export interface LedProps {
@@ -98,6 +165,8 @@ export interface StageObject {
   /** Rotation in top view (deg). */
   yaw: number;
   color: string;
+  /** Locked objects cannot be moved, rotated, resized or deleted. */
+  locked?: boolean;
   light?: LightProps;
   led?: LedProps;
   sfx?: SfxProps;
@@ -202,4 +271,8 @@ export interface ProjectFile {
   bpm?: number;
   /** Built-in preset this project was loaded from (lets the user save edits back to it). */
   presetId?: string;
+  /** 3D venue around the rig (default: auto). */
+  scene?: SceneSetting;
+  /** Cable plan (power, DMX, audio, video, network). */
+  cables?: Cable[];
 }

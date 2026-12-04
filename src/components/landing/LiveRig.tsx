@@ -174,7 +174,7 @@ const STEP_BEATS = 8;
 
 export default function LiveRig({
   children,
-  className = "relative h-[100svh] max-h-[1000px] min-h-[600px] overflow-hidden bg-[#05050a]",
+  className = "relative h-[100svh] max-h-[1000px] min-h-[600px] overflow-hidden bg-[#070708]",
   onStep,
   compact = false,
   selectedStep,
@@ -422,7 +422,7 @@ export default function LiveRig({
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.globalCompositeOperation = "source-over";
       const sky = ctx.createLinearGradient(0, 0, 0, H);
-      sky.addColorStop(0, "#04040a");
+      sky.addColorStop(0, "#060607");
       sky.addColorStop(0.7, "#0a0a17");
       sky.addColorStop(1, "#040407");
       ctx.fillStyle = sky;
@@ -536,7 +536,7 @@ export default function LiveRig({
 
   return (
     <div className={className}>
-      <canvas ref={canvas} className="lp-canvas-in absolute inset-0 h-full w-full" aria-hidden />
+      <canvas ref={canvas} className="absolute inset-0 h-full w-full" aria-hidden />
       {children}
     </div>
   );

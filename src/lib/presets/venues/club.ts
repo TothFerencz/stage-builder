@@ -1,6 +1,6 @@
-import { aimAt, builder, cue, inGroup, sfxIs, type PresetResult } from "../builder";
+import { laserRow, aimAt, builder, type Venue } from "../builder";
 
-export function club(): PresetResult {
+export function club(): Venue {
   const { objs, add, row } = builder();
   const H = 0.8;
   add("stage", 0, 0, 0, { w: 8, d: 4, h: H });
@@ -27,12 +27,6 @@ export function club(): PresetResult {
   [-3.6, 3.6].forEach((x) => add("spark", x, 1.7, H, { sfx: { group: "3" } }));
   add("fog", 3, -1.2, H, { sfx: { power: 0.6 } });
 
-  const cues = [
-    cue(objs, "Warmup", "Digit1", "#7c3aed", 2, (o) => (inGroup(o, "A") ? { intensity: 0.6 } : inGroup(o, "C") ? { color: "#4c1d95" } : null), { movement: "sweep", speed: 0.4, haze: 0.7 }),
-    cue(objs, "Build-up", "Digit2", "#ffffff", 0.5, () => ({ color: "#ffffff" }), { chase: true, speed: 2.5 }),
-    cue(objs, "Drop", "Digit3", "#facc15", 0, () => ({ intensity: 1 }), { rainbow: true, chase: true, movement: "ballyhoo", speed: 1.8 }, (o) => sfxIs(o, "co2") || sfxIs(o, "confetti")),
-    cue(objs, "Strobe", "Digit4", "#e5e7eb", 0, () => ({ color: "#ffffff", intensity: 1 }), { strobe: true, strobeRate: 12 }),
-    cue(objs, "Sparks", "Digit5", "#fb923c", 0.5, (o) => (inGroup(o, "A") ? { color: "#f97316" } : { color: "#7c2d12" }), { movement: "circle", speed: 0.8 }, (o) => sfxIs(o, "spark")),
-  ];
-  return { objects: objs, fx: { haze: 0.7 }, cues };
+  laserRow(add, 4, -3.6, 3.6, 1.9, H, "#22c55e", 78);
+  return { objects: objs, fx: { haze: 0.7 } };
 }

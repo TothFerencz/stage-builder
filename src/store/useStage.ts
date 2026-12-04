@@ -1,14 +1,21 @@
 "use client";
 
 import { create } from "zustand";
+import { pruneCables } from "@/lib/cabling";
 import { createObject, uid } from "@/lib/catalog";
+import { FEATURES } from "@/lib/features";
+import { sanitizeLayers } from "@/lib/lightPresets";
 import type {
+  Cable,
+  CableKind,
   Camera,
   Cue,
   Effects,
   ItemType,
   LightProps,
+  CamSpot,
   ProjectFile,
+  SceneSetting,
   SfxProps,
   StageObject,
   View2D,
@@ -40,14 +47,48 @@ export const DEFAULT_CAMS: Record<View2D, Camera> = {
 
 export type DmxMode = "off" | "out" | "in";
 
+/** Undo step: the layout and its cable plan. */
+export interface Snapshot {
+  objects: StageObject[];
+  cables: Cable[];
+}
+
 // Undo snapshots share unchanged objects, but each one still pins an array and every
 // changed object; 50 steps is plenty and halves the worst case.
 const HISTORY_LIMIT = 50;
 const AUTOSAVE_KEY = "stage-builder:autosave";
 const PROJECTS_KEY = "stage-builder:projects";
+const WORKLIGHT_KEY = "stage-builder:worklight";
+const CROWD_KEY = "stage-builder:crowd";
+
+/** Audience visibility is a viewing preference, kept across reloads (default on). */
+function readCrowd(): boolean {
+  try {
+    return typeof localStorage === "undefined" || localStorage.getItem(CROWD_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+
+/** Work light defaults to on, so a new stage is never pitch dark. */
+function readWorkLight(): boolean {
+  try {
+    return typeof localStorage === "undefined" || localStorage.getItem(WORKLIGHT_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
 
 interface StageState {
   objects: StageObject[];
+  /** Cable plan (plan view). */
+  cables: Cable[];
+  /** Selected cables (plan view). */
+  selectedCables: string[];
+  /** Plan view: cable kinds drawn. */
+  cableLayers: CableKind[];
+  /** Show cable runs in the 3D view. */
+  cables3d: boolean;
   selected: string[];
   view: ViewMode;
   cameras: Record<View2D, Camera>;
@@ -72,11 +113,23 @@ interface StageState {
   bpm: number;
   /** Follow mode: the effects advance only when you tap. */
   beatFollow: boolean;
+  /** Layout lock: nothing can be moved, resized or deleted (light settings stay editable). */
+  layoutLocked: boolean;
+  /** First-person walk mode in the 3D view. */
+  walk: boolean;
+  /** Work light: neutral house light so the stage is visible while building. */
+  workLight: boolean;
   projectName: string;
   /** Preset the current project came from, null for a free-standing project. */
   presetId: string | null;
-  past: StageObject[][];
-  future: StageObject[][];
+  /** 3D venue around the rig. */
+  scene: SceneSetting;
+  /** 3D viewpoint: free orbit or a fixed eye point (stage, crowd, FOH desk). */
+  camSpot: CamSpot;
+  /** The 3D audience dances / sways. */
+  crowdMotion: boolean;
+  past: Snapshot[];
+  future: Snapshot[];
   lastRecord: { key: string; time: number };
 
   record: (key?: string) => void;
@@ -88,8 +141,25 @@ interface StageState {
   resetCamera: () => void;
   setSnap: (s: boolean) => void;
   setShowCrowd: (s: boolean) => void;
+  setLayoutLocked: (v: boolean) => void;
+  setWalk: (v: boolean) => void;
+  setWorkLight: (v: boolean) => void;
+  setScene: (v: SceneSetting) => void;
+  /** Jumps to a 3D viewpoint (switches to the 3D view). */
+  setCamSpot: (v: CamSpot) => void;
+  setCrowdMotion: (v: boolean) => void;
+  /** Locks or unlocks the selected objects. */
+  lockSelected: (locked: boolean) => void;
 
   addObject: (type: ItemType, x: number, y: number, z?: number) => void;
+  addCable: (c: Omit<Cable, "id">) => string;
+  updateCable: (id: string, patch: Partial<Cable>) => void;
+  removeCables: (ids: string[]) => void;
+  /** Replaces layout and cables in one undo step (auto-wiring). */
+  setPlan: (objects: StageObject[], cables: Cable[]) => void;
+  selectCables: (ids: string[]) => void;
+  setCableLayers: (kinds: CableKind[]) => void;
+  setCables3d: (v: boolean) => void;
   updateObjects: (ids: string[], patch: Partial<StageObject>, recordKey?: string) => void;
   patchMany: (patches: Record<string, Partial<StageObject>>) => void;
   setObjects: (objs: StageObject[]) => void;
@@ -127,11 +197,15 @@ interface StageState {
 
 export const useStage = create<StageState>()((set, get) => ({
   objects: [],
+  cables: [],
+  selectedCables: [],
+  cableLayers: ["power", "dmx", "audio", "video", "network"],
+  cables3d: true,
   selected: [],
   view: "front",
   cameras: structuredClone(DEFAULT_CAMS),
   snap: true,
-  showCrowd: true,
+  showCrowd: readCrowd(),
   fx: { ...DEFAULT_FX },
   cues: [],
   activeCue: null,
@@ -144,60 +218,125 @@ export const useStage = create<StageState>()((set, get) => ({
   flash: [],
   bpm: 120,
   beatFollow: false,
+  layoutLocked: false,
+  walk: false,
+  workLight: readWorkLight(),
   projectName: "New stage",
   presetId: null,
+  scene: "auto",
+  camSpot: "orbit",
+  crowdMotion: false,
   past: [],
   future: [],
   lastRecord: { key: "", time: 0 },
 
   record: (key = "") => {
     const now = performance.now();
-    const { lastRecord, past, objects } = get();
+    const { lastRecord, past, objects, cables } = get();
     if (key && key === lastRecord.key && now - lastRecord.time < 800) {
       set({ lastRecord: { key, time: now } });
       return;
     }
-    set({ past: [...past.slice(-HISTORY_LIMIT + 1), objects], future: [], lastRecord: { key, time: now } });
+    set({ past: [...past.slice(-HISTORY_LIMIT + 1), { objects, cables }], future: [], lastRecord: { key, time: now } });
   },
   undo: () => {
-    const { past, objects, future, selected } = get();
+    const { past, objects, cables, future, selected } = get();
     if (!past.length) return;
     const prev = past[past.length - 1];
-    const ids = new Set(prev.map((o) => o.id));
+    const ids = new Set(prev.objects.map((o) => o.id));
     set({
-      objects: prev,
+      objects: prev.objects,
+      cables: prev.cables,
+      selectedCables: [],
       past: past.slice(0, -1),
-      future: [objects, ...future],
+      future: [{ objects, cables }, ...future],
       selected: selected.filter((id) => ids.has(id)),
       lastRecord: { key: "", time: 0 },
     });
   },
   redo: () => {
-    const { past, objects, future, selected } = get();
+    const { past, objects, cables, future, selected } = get();
     if (!future.length) return;
     const next = future[0];
-    const ids = new Set(next.map((o) => o.id));
+    const ids = new Set(next.objects.map((o) => o.id));
     set({
-      objects: next,
-      past: [...past, objects],
+      objects: next.objects,
+      cables: next.cables,
+      selectedCables: [],
+      past: [...past, { objects, cables }],
       future: future.slice(1),
       selected: selected.filter((id) => ids.has(id)),
       lastRecord: { key: "", time: 0 },
     });
   },
 
-  setView: (view) => set({ view }),
+  setView: (view) => set(view === "3d" ? { view } : { view, walk: false, selectedCables: [] }),
   setCamera: (v, cam) => set((s) => ({ cameras: { ...s.cameras, [v]: { ...s.cameras[v], ...cam } } })),
   resetCamera: () =>
-    set((s) => (s.view === "3d" ? {} : { cameras: { ...s.cameras, [s.view]: { ...DEFAULT_CAMS[s.view] } } })),
+    set((s) => (s.view === "3d" || s.view === "plan" ? {} : { cameras: { ...s.cameras, [s.view]: { ...DEFAULT_CAMS[s.view] } } })),
   setSnap: (snap) => set({ snap }),
-  setShowCrowd: (showCrowd) => set({ showCrowd }),
+  setShowCrowd: (showCrowd) => {
+    try {
+      localStorage.setItem(CROWD_KEY, showCrowd ? "1" : "0");
+    } catch {
+      /* storage disabled */
+    }
+    set({ showCrowd });
+  },
+  setLayoutLocked: (layoutLocked) => set({ layoutLocked }),
+  setWorkLight: (workLight) => {
+    try {
+      localStorage.setItem(WORKLIGHT_KEY, workLight ? "1" : "0");
+    } catch {
+      /* storage disabled */
+    }
+    set({ workLight });
+  },
+  setScene: (scene) => set({ scene }),
+  setCamSpot: (camSpot) => {
+    if (camSpot !== "orbit" && !FEATURES.viewpoints) return;
+    set(camSpot === "orbit" ? { camSpot } : { camSpot, view: "3d", walk: false });
+  },
+  setCrowdMotion: (crowdMotion) => set({ crowdMotion }),
+  setWalk: (walk) =>
+    walk && !FEATURES.walk
+      ? undefined
+      : set(walk ? { walk, view: "3d", selected: [] } : { walk }),
+  lockSelected: (locked) => {
+    const sel = new Set(get().selected);
+    if (!sel.size) return;
+    get().record();
+    set((s) => ({ objects: s.objects.map((o) => (sel.has(o.id) ? { ...o, locked: locked || undefined } : o)) }));
+  },
 
   addObject: (type, x, y, z) => {
     get().record();
     const o = createObject(type, x, y, z);
     set((s) => ({ objects: [...s.objects, o], selected: [o.id] }));
   },
+  addCable: (c) => {
+    get().record();
+    const cable = { ...c, id: uid() };
+    set((s) => ({ cables: [...s.cables, cable] }));
+    return cable.id;
+  },
+  updateCable: (id, patch) => {
+    get().record(`cable:${id}`);
+    set((s) => ({ cables: s.cables.map((c) => (c.id === id ? { ...c, ...patch } : c)) }));
+  },
+  removeCables: (ids) => {
+    const del = new Set(ids);
+    if (!get().cables.some((c) => del.has(c.id))) return;
+    get().record();
+    set((s) => ({ cables: s.cables.filter((c) => !del.has(c.id)), selectedCables: s.selectedCables.filter((id) => !del.has(id)) }));
+  },
+  setPlan: (objects, cables) => {
+    get().record();
+    set({ objects, cables: pruneCables(objects, cables) });
+  },
+  selectCables: (selectedCables) => set({ selectedCables }),
+  setCableLayers: (cableLayers) => set({ cableLayers }),
+  setCables3d: (cables3d) => set({ cables3d }),
   updateObjects: (ids, patch, recordKey) => {
     get().record(recordKey);
     const set_ = new Set(ids);
@@ -224,11 +363,15 @@ export const useStage = create<StageState>()((set, get) => ({
     }));
   },
   deleteSelected: () => {
-    const { selected } = get();
-    if (!selected.length) return;
+    const { selected, objects } = get();
+    const del = new Set(selected.filter((id) => canMove(objects.find((o) => o.id === id))));
+    if (!del.size) return;
     get().record();
-    const del = new Set(selected);
-    set((s) => ({ objects: s.objects.filter((o) => !del.has(o.id)), selected: [] }));
+    set((s) => ({
+      objects: s.objects.filter((o) => !del.has(o.id)),
+      cables: s.cables.filter((c) => !del.has(c.from) && !del.has(c.to)),
+      selected: [],
+    }));
   },
   duplicateSelected: () => {
     const { selected, objects } = get();
@@ -296,6 +439,8 @@ export const useStage = create<StageState>()((set, get) => ({
     get().record();
     set({
       objects: p.objects,
+      cables: pruneCables(p.objects, p.cables ?? []),
+      selectedCables: [],
       fx: { ...DEFAULT_FX, ...p.fx, audio: false },
       cues: p.cues ?? [],
       cueList: p.cueList ?? null,
@@ -304,17 +449,37 @@ export const useStage = create<StageState>()((set, get) => ({
       activeCue: null,
       projectName: p.name || "Loaded project",
       presetId: p.presetId ?? null,
+      scene: p.scene ?? "auto",
       selected: [],
       cameras: structuredClone(DEFAULT_CAMS),
     });
   },
   toProject: () => {
-    const { objects, fx, projectName, cues, cueList, bpm, presetId } = get();
-    return { app: "stage-builder", version: 2, name: projectName, objects, fx, cues, ...(cueList ? { cueList } : {}), bpm, ...(presetId ? { presetId } : {}) };
+    const { objects, cables, fx, projectName, cues, cueList, bpm, presetId, scene } = get();
+    return {
+      app: "stage-builder",
+      version: 2,
+      name: projectName,
+      objects,
+      fx,
+      cues,
+      ...(cueList ? { cueList } : {}),
+      bpm,
+      ...(presetId ? { presetId } : {}),
+      ...(scene !== "auto" ? { scene } : {}),
+      ...(cables.length ? { cables } : {}),
+    };
   },
 }));
 
+/** Can the object be moved / resized / deleted (not locked, layout not locked)? */
+export function canMove(o: StageObject | undefined): boolean {
+  return !!o && !o.locked && !useStage.getState().layoutLocked && !useStage.getState().walk;
+}
+
 // ---------- persistence (localStorage) ----------
+
+const SCENES: SceneSetting[] = ["auto", "studio", "festival", "arena", "club", "theatre"];
 
 export function validateProject(data: unknown): ProjectFile {
   const p = data as ProjectFile;
@@ -325,6 +490,7 @@ export function validateProject(data: unknown): ProjectFile {
     if (typeof o.id !== "string" || typeof o.type !== "string" || typeof o.x !== "number") {
       throw new Error("Invalid object in the project file.");
     }
+    if (o.light?.layers !== undefined) o.light.layers = sanitizeLayers(o.light.layers);
   }
   return {
     app: "stage-builder",
@@ -336,7 +502,15 @@ export function validateProject(data: unknown): ProjectFile {
     cueList: Array.isArray(p.cueList) && p.cueList.every((id) => typeof id === "string") ? p.cueList : undefined,
     bpm: typeof p.bpm === "number" ? p.bpm : undefined,
     presetId: typeof p.presetId === "string" ? p.presetId : undefined,
+    scene: SCENES.includes(p.scene as SceneSetting) ? p.scene : undefined,
+    cables: Array.isArray(p.cables) ? p.cables.filter(validCable) : undefined,
   };
+}
+
+const CABLE_KIND_IDS = new Set(["power", "dmx", "audio", "video", "network"]);
+function validCable(c: unknown): c is Cable {
+  const x = c as Cable;
+  return !!x && typeof x.id === "string" && typeof x.from === "string" && typeof x.to === "string" && CABLE_KIND_IDS.has(x.kind) && (x.length === undefined || typeof x.length === "number");
 }
 
 export function listSavedProjects(): Record<string, ProjectFile> {
@@ -370,12 +544,14 @@ export function startAutosave(): boolean {
       const p = validateProject(JSON.parse(raw));
       useStage.setState({
         objects: p.objects,
+        cables: pruneCables(p.objects, p.cables ?? []),
         fx: { ...DEFAULT_FX, ...p.fx, audio: false },
         cues: p.cues ?? [],
         cueList: p.cueList ?? null,
         bpm: p.bpm ?? 120,
         projectName: p.name,
         presetId: p.presetId ?? null,
+        scene: p.scene ?? "auto",
       });
       restored = true;
     }
@@ -385,7 +561,7 @@ export function startAutosave(): boolean {
   autosaveResult = restored;
   let timer: ReturnType<typeof setTimeout> | undefined;
   useStage.subscribe((s, prev) => {
-    if (s.objects === prev.objects && s.fx === prev.fx && s.projectName === prev.projectName && s.cues === prev.cues && s.cueList === prev.cueList && s.bpm === prev.bpm && s.presetId === prev.presetId)
+    if (s.objects === prev.objects && s.cables === prev.cables && s.fx === prev.fx && s.projectName === prev.projectName && s.cues === prev.cues && s.cueList === prev.cueList && s.bpm === prev.bpm && s.presetId === prev.presetId && s.scene === prev.scene)
       return;
     clearTimeout(timer);
     timer = setTimeout(() => {

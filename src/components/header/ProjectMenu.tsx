@@ -31,7 +31,7 @@ export default function ProjectMenu({ notify, openPresets }: { notify: (m: strin
         {(close) => (
           <>
             <MenuItem icon={<LayoutTemplate />} onClick={() => (close(), openPresets())}>
-              Preset gallery…
+              Browse stages…
             </MenuItem>
             <MenuItem
               icon={<FilePlus2 />}
@@ -61,25 +61,25 @@ export default function ProjectMenu({ notify, openPresets }: { notify: (m: strin
                   icon={<BookmarkCheck />}
                   onClick={() => {
                     savePresetOverride(preset.id, toProject());
-                    notify(`Preset updated: “${preset.name}”`);
+                    notify(`Stage updated: “${preset.name}”`);
                     close();
                   }}
                 >
-                  Save changes to preset
+                  Save changes to this stage
                 </MenuItem>
                 {preset.id in listPresetOverrides() && (
                   <MenuItem
                     icon={<RotateCcw />}
                     onClick={() => {
                       close();
-                      if (!window.confirm(`Reset “${preset.name}” to the original? Your saved changes to this preset will be lost.`)) return;
+                      if (!window.confirm(`Reset “${preset.name}” to the original? Your saved changes to this stage will be lost.`)) return;
                       resetPresetOverride(preset.id);
                       engine.particles.clear();
                       loadProject(resolvePreset(preset));
                       notify(`${preset.name} reset to the original`);
                     }}
                   >
-                    Reset preset to original
+                    Reset stage to original
                   </MenuItem>
                 )}
               </>

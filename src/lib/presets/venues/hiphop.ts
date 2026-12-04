@@ -1,7 +1,7 @@
-import { aimAt, builder, cue, inGroup, sfxIs, type PresetResult } from "../builder";
+import { laserRow, aimAt, builder, type Venue } from "../builder";
 
 /** Hip-hop arena: wide low stage, giant LED wall, a ring of beam fixtures, flames on the drop. */
-export function hiphop(): PresetResult {
+export function hiphop(): Venue {
   const { objs, add, row } = builder();
   const H = 1.4;
   add("stage", 0, 0, 0, { w: 16, d: 7, h: H, color: "#18181c" });
@@ -28,12 +28,6 @@ export function hiphop(): PresetResult {
   [-4, 4].forEach((x) => add("co2", x, 3, H, { sfx: { group: "2" } }));
   add("fog", -6, -2.6, H, { sfx: { power: 0.5 } });
 
-  const cues = [
-    cue(objs, "Walk-on", "Digit1", "#7c3aed", 2, (o) => (inGroup(o, "B") ? { intensity: 0.6 } : inGroup(o, "D") ? {} : null), { movement: "sweep", speed: 0.5 }, undefined, () => ({ mode: "plasma" })),
-    cue(objs, "Verse bounce", "Digit2", "#f59e0b", 0.3, (o) => (inGroup(o, "A") ? { color: "#f59e0b" } : {}), { dimmerFx: "beat", movement: "nod" }, undefined, () => ({ mode: "beat", color: "#f59e0b" })),
-    cue(objs, "Hook", "Digit3", "#facc15", 0, () => ({ intensity: 1, color: "#ffffff" }), { dimmerFx: "halves", movement: "snap" }, (o) => sfxIs(o, "co2"), () => ({ mode: "bars" })),
-    cue(objs, "Fire drop", "Digit4", "#ef4444", 0, () => ({ intensity: 1 }), { colorFx: "fire", movement: "ballyhoo", dimmerFx: "beat" }, (o) => sfxIs(o, "flame"), () => ({ mode: "tunnel", color: "#ef4444" })),
-    cue(objs, "Gold rain", "Digit5", "#fbbf24", 1, () => ({ color: "#fbbf24" }), { dimmerFx: "sparkle", movement: "converge" }, undefined, () => ({ mode: "stars", color: "#fbbf24" })),
-  ];
-  return { objects: objs, fx: { haze: 0.6 }, cues, bpm: 92 };
+  laserRow(add, 6, -7.5, 7.5, 3.4, H, "#22c55e", 74);
+  return { objects: objs, fx: { haze: 0.6 }, bpm: 92 };
 }

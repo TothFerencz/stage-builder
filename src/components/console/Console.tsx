@@ -47,7 +47,7 @@ export default function Console() {
         >
           <div
             className="absolute inset-x-[40px] top-0 h-[2px] rounded-full"
-            style={{ background: "linear-gradient(90deg, transparent, #22d3ee, #a78bfa, #f472b6, transparent)", boxShadow: "0 0 14px #22d3ee" }}
+            style={{ background: "linear-gradient(90deg, transparent, #f2b13d, transparent)", boxShadow: "0 0 14px #f2b13d" }}
           />
           <div className="absolute right-[26px] top-[6px] flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.4em] text-zinc-600">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_#34d399]" />

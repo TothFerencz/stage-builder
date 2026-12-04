@@ -77,7 +77,7 @@ export function makeHazeTexture(): Texture {
 export function makeSkyTexture(): Texture {
   const { c, ctx } = canvas(4, 256);
   const g = ctx.createLinearGradient(0, 0, 0, 256);
-  g.addColorStop(0, "#05050a");
+  g.addColorStop(0, "#070708");
   g.addColorStop(0.6, "#0b0a18");
   g.addColorStop(1, "#151228");
   ctx.fillStyle = g;

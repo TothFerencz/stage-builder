@@ -6,6 +6,7 @@ import { freeCueKey } from "@/lib/constants";
 import { captureCue, cueSequence, cueSequencePos, keyLabel, playCueAt, recallCue } from "@/lib/cues";
 import type { Cue } from "@/lib/types";
 import { useStage } from "@/store/useStage";
+import { Select } from "../Select";
 import { Btn, cx, Empty, Kbd, NumField, Section, Toggle } from "../ui";
 
 /** Global shortcuts are paused while a key is being assigned. */
@@ -47,10 +48,11 @@ function KeyButton({ cue }: { cue: Cue }) {
         setListening(false);
         return;
       }
-      if (RESERVED.has(e.code)) return;
+      if (RESERVED.has(e.code) && !e.shiftKey) return;
+      const assigned = `${e.shiftKey ? "Shift+" : ""}${e.code}`;
       // remove the same key from any other cue
-      for (const c of cues) if (c.id !== cue.id && c.key === e.code) updateCue(c.id, { key: null });
-      updateCue(cue.id, { key: e.code });
+      for (const c of cues) if (c.id !== cue.id && c.key === assigned) updateCue(c.id, { key: null });
+      updateCue(cue.id, { key: assigned });
       setListening(false);
     };
     window.addEventListener("keydown", h, { capture: true });
@@ -67,7 +69,7 @@ function KeyButton({ cue }: { cue: Cue }) {
       title="Click, then press a key (Backspace: clear, Esc: cancel)"
       className={cx(
         "flex h-8 min-w-12 items-center justify-center gap-1 rounded-lg border px-2 font-mono text-xs font-bold transition-all",
-        listening ? "animate-pulse border-amber-400 bg-amber-400/15 text-amber-200" : "border-white/15 bg-black/40 text-zinc-100 hover:border-cyan-400/60",
+        listening ? "animate-pulse border-amber-400 bg-amber-400/15 text-amber-200" : "border-white/15 bg-black/40 text-zinc-100 hover:border-brand-400/60",
       )}
     >
       {listening ? "…" : cue.key ? keyLabel(cue.key) : <Keyboard className="h-3.5 w-3.5 text-zinc-500" />}
@@ -253,18 +255,16 @@ function CueListEditor() {
         ))}
         {seq.length === 0 && <div className="text-[11px] text-zinc-500">The list is empty. Add a cue below.</div>}
       </div>
-      <select
-        value=""
-        onChange={(e) => e.target.value && setCueList([...ids, e.target.value])}
-        className="h-8 w-full rounded-lg border border-white/10 bg-black/40 px-2 text-xs text-zinc-300 outline-none hover:border-cyan-400/60"
-      >
-        <option value="">+ Add a cue to the list…</option>
-        {cues.map((c) => (
-          <option key={c.id} value={c.id}>
-            {c.name}
-          </option>
-        ))}
-      </select>
+      <Select<string>
+        value={null}
+        placeholder="+ Add a cue to the list…"
+        onChange={(id) => setCueList([...ids, id])}
+        options={cues.map((c) => ({
+          value: c.id,
+          label: c.name,
+          icon: <span className="block h-2 w-2 rounded-full" style={{ background: c.color }} />,
+        }))}
+      />
     </Section>
   );
 }

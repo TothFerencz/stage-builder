@@ -9,33 +9,31 @@ import { useStage } from "@/store/useStage";
 import { Btn, cx, Kbd } from "./ui";
 
 /**
- * Drives an element's glow from the beat phase without React renders:
- * one style write per frame, nothing else.
+ * Beat lamp as a CSS animation (opacity only, runs on the compositor): JS just keeps the
+ * animation's period and phase in step with the beat clock a few times a second.
  */
-function useBeatGlow(color: string) {
+export function BeatLamp({ color = "#f2b13d", className }: { color?: string; className?: string }) {
   const ref = useRef<HTMLSpanElement>(null);
+  const bpm = useStage((s) => s.bpm);
   useEffect(() => {
-    let raf = 0;
-    let lastK = -1;
-    const loop = () => {
-      const k = Math.exp(-engine.beatPhase() * 6);
-      // skip DOM writes when the visible value barely changes
-      if (ref.current && Math.abs(k - lastK) > 0.02) {
-        lastK = k;
-        ref.current.style.opacity = String(0.15 + 0.85 * k);
-        ref.current.style.boxShadow = `0 0 ${4 + 14 * k}px ${color}`;
-      }
-      raf = requestAnimationFrame(loop);
+    const sync = () => {
+      const el = ref.current;
+      if (!el) return;
+      const period = 60 / Math.max(1, bpm);
+      el.style.animationDuration = `${period}s`;
+      el.style.animationDelay = `${-engine.beatPhase() * period}s`;
     };
-    raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
-  }, [color]);
-  return ref;
-}
-
-export function BeatLamp({ color = "#e879f9", className }: { color?: string; className?: string }) {
-  const ref = useBeatGlow(color);
-  return <span ref={ref} className={cx("inline-block h-2.5 w-2.5 rounded-full", className)} style={{ background: color }} />;
+    sync();
+    const id = window.setInterval(sync, 1000);
+    return () => window.clearInterval(id);
+  }, [bpm]);
+  return (
+    <span
+      ref={ref}
+      className={cx("beat-lamp inline-block h-2.5 w-2.5 rounded-full", className)}
+      style={{ background: color, boxShadow: `0 0 12px ${color}` }}
+    />
+  );
 }
 
 /** Compact tap button for the cue bar: tap tempo + phase sync, shows BPM. */
@@ -52,13 +50,13 @@ export function TapButton({ className }: { className?: string }) {
       title={follow ? "Follow mode: the lights move only when you tap (T · ⇧T to switch off)" : "Tap the tempo (T) · ⇧T: follow mode"}
       className={cx(
         "flex h-10 shrink-0 items-center gap-2 rounded-xl border px-3 transition-transform active:scale-90",
-        follow ? "border-fuchsia-400/60 bg-fuchsia-500/15" : "border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.07]",
+        follow ? "border-brand-400/60 bg-brand-500/15" : "border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.07]",
         className,
       )}
     >
       <BeatLamp />
       <span className="text-left leading-none">
-        <span className="block text-[11px] font-bold tracking-[0.14em] text-fuchsia-200">TAP</span>
+        <span className="block text-[11px] font-bold tracking-[0.14em] text-brand-200">TAP</span>
         <span className="block font-mono text-[10px] text-zinc-400">{bpm} BPM</span>
       </span>
     </button>
@@ -84,11 +82,11 @@ export function TempoPanel() {
           }}
           className={cx(
             "relative flex w-24 flex-col items-center justify-center gap-1 rounded-xl border py-2 transition-transform active:scale-90",
-            follow ? "border-fuchsia-400/70 bg-fuchsia-500/20" : "border-fuchsia-400/30 bg-fuchsia-500/10",
+            follow ? "border-brand-400/70 bg-brand-500/20" : "border-brand-400/30 bg-brand-500/10",
           )}
         >
           <BeatLamp className="h-3 w-3" />
-          <span className="text-sm font-bold tracking-[0.2em] text-fuchsia-100">TAP</span>
+          <span className="text-sm font-bold tracking-[0.2em] text-brand-100">TAP</span>
           <Kbd className="text-[9px]">T</Kbd>
         </button>
         <div className="flex flex-1 flex-col justify-between gap-1.5">

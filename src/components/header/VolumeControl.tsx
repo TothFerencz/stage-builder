@@ -44,7 +44,7 @@ export default function VolumeControl() {
             <Music className="h-3.5 w-3.5" />
             Music {music.playing && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />}
           </div>
-          <Slider label="Music volume" value={music.volume} min={0} max={1} step={0.01} accent="fuchsia" format={(v) => `${Math.round(v * 100)}%`} onChange={music.setVolume} />
+          <Slider label="Music volume" value={music.volume} min={0} max={1} step={0.01} accent="cool" format={(v) => `${Math.round(v * 100)}%`} onChange={music.setVolume} />
           <p className="text-[10.5px] leading-4 text-zinc-500">Load a track on the Desk tab. Settings are remembered in this browser.</p>
         </div>
       )}
