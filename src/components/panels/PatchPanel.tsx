@@ -1,5 +1,7 @@
 "use client";
 
+import { askConfirm } from "@/lib/confirm";
+import { tr } from "@/lib/i18n";
 import { AlertTriangle, ArrowRight, Box, Cable as CableIcon, Download, Plug, Trash2, Wand2, Zap } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
@@ -17,7 +19,7 @@ import {
 import type { Cable, CableKind, StageObject } from "@/lib/types";
 import { useStage } from "@/store/useStage";
 import { ALL_KINDS, runAutoWire } from "../plan/autoWire";
-import { Btn, cx, Empty, NumField, Section, Toggle } from "../ui";
+import { Btn, cx, Empty, NumField, Section } from "../ui";
 
 const Dot = ({ kind }: { kind: CableKind }) => <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: KIND_INFO[kind].color }} />;
 
@@ -60,8 +62,6 @@ export default function PatchPanel() {
   const setView = useStage((s) => s.setView);
   const view = useStage((s) => s.view);
   const select = useStage((s) => s.select);
-  const cables3d = useStage((s) => s.cables3d);
-  const setCables3d = useStage((s) => s.setCables3d);
   const [msg, setMsg] = useState<string | null>(null);
 
   const A = useMemo(() => analyze(objects, cables), [objects, cables]);
@@ -89,7 +89,13 @@ export default function PatchPanel() {
 
   const clearKind = (k: CableKind | "all") => {
     const ids = cables.filter((c) => k === "all" || c.kind === k).map((c) => c.id);
-    if (ids.length && confirm(`Remove ${ids.length} ${k === "all" ? "" : KIND_INFO[k].label + " "}cables?`)) useStage.getState().removeCables(ids);
+    if (!ids.length) return;
+    void askConfirm({
+      title: tr("Remove {n} cables?", { n: ids.length }),
+      body: k === "all" ? undefined : tr(KIND_INFO[k].label),
+      ok: tr("Remove"),
+      danger: true,
+    }).then((yes) => yes && useStage.getState().removeCables(ids));
   };
 
   const sel = selected.length === 1 ? byId.get(selected[0]) : undefined;
@@ -149,7 +155,6 @@ export default function PatchPanel() {
           ))}
         </div>
         {msg && <div className="rounded-lg bg-brand-400/10 px-2 py-1.5 text-[11px] text-brand-200">{msg}</div>}
-        <Toggle on={cables3d} onChange={setCables3d} label="Show cable runs in 3D" />
       </Section>
 
       {selCable && (
@@ -166,7 +171,7 @@ export default function PatchPanel() {
 
       {(errors.length > 0 || warns.length > 0) && (
         <Section title={`Check · ${errors.length + warns.length}`} icon={<AlertTriangle />}>
-          <div className="max-h-56 space-y-0.5 overflow-y-auto">
+          <div className="max-h-[calc(100dvh-26rem)] min-h-40 space-y-0.5 overflow-y-auto">
             {[...errors, ...warns].map((w, i) => (
               <button
                 key={i}

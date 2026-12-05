@@ -34,7 +34,7 @@ interface Cam {
 }
 
 /** Structure drawn underneath the gear. */
-const STRUCTURE = new Set<ItemType>(["stage", "riser", "truss", "truss-tower", "deco-tower", "deco-pyramid", "deco-tree"]);
+const STRUCTURE = new Set<ItemType>(["stage", "riser", "stairs", "barrier", "roof", "truss", "truss-tower", "deco-tower", "deco-pyramid", "deco-tree"]);
 const CATEGORY_COLOR: Record<string, string> = {
   stage: "#94a3b8",
   truss: "#d4d4d8",
@@ -52,17 +52,29 @@ const PART = "#fbbf24";
 /** Drawn size (m) of a device symbol: small fixtures are drawn larger so they stay clickable. */
 const symbolSize = (o: StageObject) => ({ w: Math.max(o.w, hasPorts(o) ? 0.5 : 0.1), d: Math.max(o.d, hasPorts(o) ? 0.5 : 0.1) });
 
-/** Curved path between two devices; parallel cables of different kinds fan apart. */
+/**
+ * Cable run drawn like real cable dressing: straight along a row (truss, deck edge), otherwise
+ * an L — first along the depth from the source, then across to the device — with a rounded
+ * corner. Kinds and parallel runs keep their own lane, so bundles stay side by side.
+ */
 function cablePath(a: StageObject, b: StageObject, kindIdx: number, dup: number) {
+  const lane = (kindIdx - 2) * 0.09 + dup * 0.07;
   const dx = b.x - a.x;
   const dy = b.y - a.y;
-  const len = Math.hypot(dx, dy) || 1;
-  const nx = -dy / len;
-  const ny = dx / len;
-  const bend = Math.min(len * 0.16, 1.4) + (kindIdx - 2) * 0.12 + dup * 0.18;
-  const cx_ = (a.x + b.x) / 2 + nx * bend;
-  const cy_ = (a.y + b.y) / 2 + ny * bend;
-  return { d: `M${a.x},${a.y} Q${cx_},${cy_} ${b.x},${b.y}`, mx: (a.x + b.x) / 4 + cx_ / 2, my: (a.y + b.y) / 4 + cy_ / 2 };
+  if (Math.abs(dy) < 0.35 || Math.abs(dx) < 0.35) {
+    // same row or column: a straight run, nudged into its lane
+    const ox = Math.abs(dy) < 0.35 ? 0 : lane;
+    const oy = Math.abs(dy) < 0.35 ? lane : 0;
+    const d = `M${a.x},${a.y} L${a.x + ox},${a.y + oy} L${b.x + ox},${b.y + oy} L${b.x},${b.y}`;
+    return { d, mx: (a.x + b.x) / 2 + ox, my: (a.y + b.y) / 2 + oy };
+  }
+  const cx_ = a.x + lane;
+  const cy_ = b.y + lane;
+  const r = Math.min(0.45, Math.abs(dx) / 2, Math.abs(dy) / 2);
+  const sy = Math.sign(cy_ - a.y) || 1;
+  const sx = Math.sign(b.x - cx_) || 1;
+  const d = `M${a.x},${a.y} L${cx_},${a.y} L${cx_},${cy_ - sy * r} Q${cx_},${cy_} ${cx_ + sx * r},${cy_} L${b.x},${cy_} L${b.x},${b.y}`;
+  return { d, mx: cx_, my: cy_ };
 }
 
 export default function PlanView() {
@@ -145,6 +157,7 @@ export default function PlanView() {
         add(type, w.x, w.y);
       },
       addAtCenter: (type: ItemType) => add(type, camRef.current.x, camRef.current.y),
+      floorPoint: (cx_?: number, cy_?: number) => (cx_ === undefined || cy_ === undefined ? { x: camRef.current.x, y: camRef.current.y } : toWorld(cx_, cy_)),
       fitAll,
       pickLight: () => null,
     };
@@ -462,7 +475,7 @@ export default function PlanView() {
               <g key={c.id} opacity={faded ? 0.15 : 1} onPointerDown={(e) => clickCable(c, e)} className={tool === "select" ? "cursor-pointer" : ""}>
                 <path d={d} fill="none" stroke="transparent" strokeWidth={12 * px} />
                 {sel && <path d={d} fill="none" stroke={col} strokeOpacity={0.3} strokeWidth={7 * px} />}
-                <path d={d} fill="none" stroke={col} strokeWidth={(sel ? 2.4 : 1.6) * px} strokeLinecap="round" />
+                <path d={d} fill="none" stroke={col} strokeWidth={(sel ? 2.4 : 1.6) * px} strokeLinecap="round" strokeLinejoin="round" />
                 <circle cx={b.x} cy={b.y} r={2.6 * px} fill={col} />
                 {sel && (
                   <text x={mx} y={my - 6 * px} fontSize={11 * px} fill="#fff" textAnchor="middle" className="pointer-events-none font-mono" paintOrder="stroke" stroke="#000" strokeWidth={3 * px}>
@@ -583,7 +596,7 @@ export default function PlanView() {
           </span>
         ) : (
           <span className="rounded-lg bg-black/60 px-3 py-1.5 text-[11px] text-zinc-400 backdrop-blur">
-            Pick a cable type to wire · drag gear to move · wheel to zoom · drag the floor to pan
+            Pick a cable type to wire · wheel to zoom · drag the floor to pan
           </span>
         )}
       </div>

@@ -11,7 +11,7 @@ import { Fader, Key, Module, Oled } from "../parts";
 /** Section 3: group submaster faders with select / flash keys, FX speed and haze. */
 function Strip({ top, bottom, color }: { top: string; bottom: string; color: string }) {
   return (
-    <Oled className="h-[34px] w-[64px] px-1 py-1 text-center">
+    <Oled className="h-[34px] w-[66px] px-1 py-1 text-center">
       <div className="truncate text-[10px] font-bold" style={{ color }}>
         {top}
       </div>
@@ -56,15 +56,15 @@ export default function ExecutorSection() {
           return (
             <ExecColumn
               key={g}
-              strip={<Strip top={`GROUP ${g}`} bottom={ls.length ? `${ls.length} pcs · ${Math.round(v * 100)}%` : "empty"} color={ls.length ? c : "#52525b"} />}
+              strip={<Strip top={`GROUP ${g}`} bottom={ls.length ? `${ls.length} · ${Math.round(v * 100)}%` : "—"} color={ls.length ? c : "#52525b"} />}
               top={
-                <Key w={60} h={30} lit={allSel} led={c} idle={ls.length > 0} onClick={() => selectGroup(g)}>
+                <Key w={66} h={30} lit={allSel} led={c} idle={ls.length > 0} onClick={() => selectGroup(g)}>
                   Select
                 </Key>
               }
               fader={<Fader value={v} onChange={(x) => setSub(g, x)} color={ls.length ? c : "#52525b"} />}
               bottom={
-                <Key w={60} h={34} lit={flash.includes(g)} led="#fde68a" onDown={() => setFlash(g, true)} onUp={() => setFlash(g, false)}>
+                <Key w={66} h={34} lit={flash.includes(g)} led="#fde68a" onDown={() => setFlash(g, true)} onUp={() => setFlash(g, false)}>
                   Flash
                 </Key>
               }
@@ -72,15 +72,15 @@ export default function ExecutorSection() {
           );
         })}
         <ExecColumn
-          strip={<Strip top={`${bpm} BPM`} bottom={`rate ${rateLabel(fx.speed)}${follow ? " · FLW" : ""}`} color="#60a5fa" />}
+          strip={<Strip top={`${bpm} BPM`} bottom={`${rateLabel(fx.speed)}${follow ? " · FLW" : ""}`} color="#60a5fa" />}
           top={
-            <Key w={60} h={30} led="#60a5fa" lit={follow} onClick={() => setBeatFollow(!follow)}>
+            <Key w={66} h={30} led="#60a5fa" lit={follow} onClick={() => setBeatFollow(!follow)}>
               Follow
             </Key>
           }
           fader={<Fader value={rateIdx / 4} onChange={(x) => setFx({ speed: Math.pow(2, Math.round(x * 4) - 2) })} color="#60a5fa" />}
           bottom={
-            <Key w={60} h={34} led="#60a5fa" onDown={() => engine.tap()}>
+            <Key w={66} h={34} led="#60a5fa" onDown={() => engine.tap()}>
               <span className="flex items-center gap-1">
                 <BeatLamp className="h-1.5 w-1.5" />
                 Tap
@@ -89,15 +89,15 @@ export default function ExecutorSection() {
           }
         />
         <ExecColumn
-          strip={<Strip top="HAZE" bottom={`${Math.round(fx.haze * 100)}% · ${fogs.length} units`} color="#a5b4fc" />}
+          strip={<Strip top="HAZE" bottom={`${Math.round(fx.haze * 100)}% · ${fogs.length}×`} color="#a5b4fc" />}
           top={
-            <Key w={60} h={30} lit={fogOn} led="#a5b4fc" onClick={() => updateSfx(fogs.map((o) => o.id), { on: !fogOn })}>
+            <Key w={66} h={30} lit={fogOn} led="#a5b4fc" onClick={() => updateSfx(fogs.map((o) => o.id), { on: !fogOn })}>
               Fog
             </Key>
           }
           fader={<Fader value={fx.haze} onChange={(haze) => setFx({ haze })} color="#a5b4fc" />}
           bottom={
-            <Key w={60} h={34} led="#a5b4fc" onDown={() => engine.fire(fogs.map((o) => o.id))}>
+            <Key w={66} h={34} led="#a5b4fc" onDown={() => engine.fire(fogs.map((o) => o.id))}>
               Burst
             </Key>
           }

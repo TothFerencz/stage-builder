@@ -5,11 +5,11 @@ export type SceneKind = "studio" | "festival" | "arena" | "club" | "theatre";
 /** "auto" follows the preset the project came from. */
 export type SceneSetting = SceneKind | "auto";
 /** 3D camera: free orbit, or a fixed eye point you can look around from. */
-export type CamSpot = "orbit" | "stage" | "crowd" | "foh";
+export type CamSpot = "orbit" | "stage" | "crowd";
 export type View2D = "front" | "top";
 
 export type LightKind = "moving" | "spot" | "wash" | "par" | "bar";
-export type SfxKind = "confetti" | "co2" | "fog" | "spark" | "flame";
+export type SfxKind = "confetti" | "co2" | "fog" | "spark" | "flame" | "waterfall" | "streamer" | "bubble" | "snow" | "pyro";
 
 export type ItemType =
   | "stage"
@@ -17,6 +17,9 @@ export type ItemType =
   | "booth"
   | "truss"
   | "truss-tower"
+  | "roof"
+  | "stairs"
+  | "barrier"
   | "speaker"
   | "line-array"
   | "sub"
@@ -31,6 +34,11 @@ export type ItemType =
   | "fog"
   | "spark"
   | "flame"
+  | "waterfall"
+  | "streamer"
+  | "bubble"
+  | "snow"
+  | "pyro"
   | "led-arch"
   | "led-pillar"
   | "led-ring"
@@ -45,7 +53,20 @@ export type ItemType =
   | "audio-console"
   | "amp-rack"
   | "media-server"
-  | "led-processor";
+  | "led-processor"
+  | "mic"
+  | "drum-kit"
+  | "guitar-amp"
+  | "bass-amp"
+  | "keyboard"
+  | "monitor-wedge"
+  | "person-singer"
+  | "person-guitar"
+  | "person-bass"
+  | "person-drums"
+  | "person-keys"
+  | "person-dj"
+  | "person-dancer";
 
 /** Signal or power a cable carries. */
 export type CableKind = "power" | "dmx" | "audio" | "video" | "network";
@@ -167,10 +188,14 @@ export interface StageObject {
   color: string;
   /** Locked objects cannot be moved, rotated, resized or deleted. */
   locked?: boolean;
+  /** Cue playback skips this fixture or LED while it is locked. */
+  cueLocked?: boolean;
   light?: LightProps;
   led?: LedProps;
   sfx?: SfxProps;
   dmx?: DmxPatch;
+  /** Truss flown on chain hoists: chain length (m) from the truss top up to its hang point. */
+  hoist?: number;
 }
 
 export type Movement =
@@ -231,6 +256,8 @@ export interface Effects {
   colorB?: string;
   /** Effect rate relative to the tempo; snapped to musical values (¼, ½, 1, 2, 4). */
   speed: number;
+  /** Effect layer fader (0…1): how strongly the global effects act on the base look. */
+  fxSize?: number;
   target: string; // "all" or a group label
   audio: boolean;
 }
@@ -242,6 +269,8 @@ export interface Cue {
   /** KeyboardEvent.code, e.g. "Digit1", "KeyQ". */
   key: string | null;
   fade: number; // s
+  /** Optional time to hold this look before the operator advances. */
+  hold?: number; // s; 0 means no target time
   color: string;
   /** Light states by object id. */
   lights: Record<string, LightProps>;
@@ -251,6 +280,8 @@ export interface Cue {
   fx: Effects | null;
   /** Effect machines to fire. */
   fire: string[];
+  /** Mood group in the cue library (Intro, Groove, Peak, Calm, Scene, Finale). */
+  tag?: string;
 }
 
 export interface Camera {
@@ -271,6 +302,8 @@ export interface ProjectFile {
   bpm?: number;
   /** Built-in preset this project was loaded from (lets the user save edits back to it). */
   presetId?: string;
+  /** Music style the cues were made for (see GENRES). */
+  genre?: string;
   /** 3D venue around the rig (default: auto). */
   scene?: SceneSetting;
   /** Cable plan (power, DMX, audio, video, network). */

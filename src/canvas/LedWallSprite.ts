@@ -3,7 +3,7 @@ import { hexToNum, ledCell, scaleColor } from "@/lib/fx";
 import { CM } from "@/lib/geometry";
 import type { LedProps, StageObject, View2D } from "@/lib/types";
 
-const CELL = 0.25; // m
+const CELL = 0.12; // m
 const GAP = 1.6; // cm between cells
 
 /**
@@ -23,7 +23,7 @@ export class LedWallSprite {
   constructor() {
     this.canvas.width = this.canvas.height = 1;
     this.ctx = this.canvas.getContext("2d")!;
-    this.source = new CanvasSource({ resource: this.canvas, scaleMode: "nearest" });
+    this.source = new CanvasSource({ resource: this.canvas, scaleMode: "linear" });
     this.sprite = new Sprite(new Texture({ source: this.source }));
     this.sprite.anchor.set(0.5);
   }

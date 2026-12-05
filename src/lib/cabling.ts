@@ -13,13 +13,14 @@ import type { Cable, CableKind, ItemType, StageObject } from "./types";
  * - network: lighting console → DMX node, audio console ↔ stagebox (either direction)
  * - video:   media server → LED processor → LED surfaces (one data line per ~10 m²)
  * - audio:   audio console ⇢ (network) ⇢ stagebox → active speaker / amp rack → passive speaker
+ *            mics, instruments, DJ booth → stagebox inputs (one desk channel per line)
  */
 
 export const CABLE_KINDS: { id: CableKind; label: string; color: string; connector: string; key: string }[] = [
-  { id: "power", label: "Power", color: "#f87171", connector: "powerCON / 16 A", key: "1" },
-  { id: "dmx", label: "DMX", color: "#facc15", connector: "XLR 5-pin DMX", key: "2" },
-  { id: "audio", label: "Audio", color: "#34d399", connector: "XLR / Speakon", key: "3" },
-  { id: "video", label: "Video", color: "#60a5fa", connector: "Cat6 / fiber data", key: "4" },
+  { id: "power", label: "Power", color: "#f87171", connector: "powerCON TRUE1 · H07RN-F 3×2.5 mm²", key: "1" },
+  { id: "dmx", label: "DMX", color: "#facc15", connector: "DMX cable · 5-pin XLR", key: "2" },
+  { id: "audio", label: "Audio", color: "#34d399", connector: "Mic cable · 3-pin XLR / Speakon NL4", key: "3" },
+  { id: "video", label: "Video", color: "#60a5fa", connector: "Cat6 / etherCON (LED data)", key: "4" },
   { id: "network", label: "Network", color: "#c084fc", connector: "Cat6 / etherCON", key: "5" },
 ];
 export const KIND_INFO = Object.fromEntries(CABLE_KINDS.map((k) => [k.id, k])) as Record<CableKind, (typeof CABLE_KINDS)[number]>;
@@ -40,10 +41,12 @@ export interface PortSpec {
 }
 
 const LIGHTS = new Set<ItemType>(["moving-head", "spot", "wash", "par", "ledbar", "laser"]);
-const SFX = new Set<ItemType>(["confetti", "co2", "fog", "spark", "flame"]);
+const SFX = new Set<ItemType>(["confetti", "co2", "fog", "spark", "flame", "waterfall", "streamer", "bubble", "snow", "pyro"]);
 export const LED_SURFACES = new Set<ItemType>(["ledwall", "led-arch", "led-ring", "led-pillar"]);
 /** Devices that only emit a signal while they have power. */
-const ACTIVE = new Set<ItemType>(["light-console", "dmx-node", "stagebox", "audio-console", "amp-rack", "media-server", "led-processor"]);
+const ACTIVE = new Set<ItemType>(["light-console", "dmx-node", "stagebox", "audio-console", "amp-rack", "media-server", "led-processor", "guitar-amp", "bass-amp", "keyboard"]);
+/** Sound sources on stage: each audio output is one input channel on the sound desk. */
+export const AUDIO_SOURCES = new Set<ItemType>(["mic", "drum-kit", "guitar-amp", "bass-amp", "keyboard", "booth"]);
 export const INFRA = new Set<ItemType>([
   "power-distro",
   "light-console",
@@ -89,6 +92,10 @@ const WATTS: Partial<Record<ItemType, number>> = {
   stagebox: 150,
   "audio-console": 300,
   "amp-rack": 3000,
+  "guitar-amp": 100,
+  "bass-amp": 400,
+  keyboard: 60,
+  "monitor-wedge": 500,
   "media-server": 800,
   "led-processor": 200,
 };
@@ -105,11 +112,15 @@ export function portsOf(o: StageObject): PortSpec {
   const p = basePorts(o);
   if (p.in.power) {
     p.in.power = Math.max(p.in.power, Math.ceil(wattsOf(o) / CIRCUIT_W));
-    // single-feed gear passes power on (THRU socket or a power strip); LED walls are fed per section
-    if (p.in.power === 1 && !LED_SURFACES.has(o.type)) p.out.power = 1;
+    // only gear with a real powerCON THRU socket loops power on: lights and active PA / wedges.
+    // Backline, consoles, stagebox, processors and effects get their own feed from a distro.
+    if (p.in.power === 1 && POWER_THRU.has(o.type)) p.out.power = 1;
+    else delete p.out.power;
   }
   return p;
 }
+
+const POWER_THRU = new Set<ItemType>([...LIGHTS, "line-array", "sub", "monitor-wedge"]);
 
 function basePorts(o: StageObject): PortSpec {
   const t = o.type;
@@ -129,8 +140,19 @@ function basePorts(o: StageObject): PortSpec {
       return { in: { power: 1, audio: 1 }, out: { power: 1, audio: 1 } };
     case "booth":
       return { in: { power: 1 }, out: { audio: 2 } };
+    case "mic":
+      return { in: {}, out: { audio: 1 } };
+    case "drum-kit":
+      return { in: {}, out: { audio: 4 } };
+    case "guitar-amp":
+    case "bass-amp":
+      return { in: { power: 1 }, out: { audio: 1 } };
+    case "keyboard":
+      return { in: { power: 1 }, out: { audio: 2 } };
+    case "monitor-wedge":
+      return { in: { power: 1, audio: 1 }, out: { power: 1, audio: 1 } };
     case "power-distro":
-      return { in: {}, out: { power: 6 } };
+      return { in: {}, out: { power: 12 } };
     case "light-console":
       return { in: { power: 1 }, out: { dmx: 4, network: 2 } };
     case "dmx-node":
@@ -201,6 +223,11 @@ function emits(g: Graph, o: StageObject, kind: CableKind, fed: (id: string, k: C
     case "audio-console":
     case "media-server":
     case "booth":
+    case "mic":
+    case "drum-kit":
+    case "guitar-amp":
+    case "bass-amp":
+    case "keyboard":
       return true;
     case "dmx-node":
       return kind === "network" || fed(o.id, "network");
@@ -585,7 +612,9 @@ function chain(
     free: (tail: StageObject) => boolean;
   },
 ) {
-  const left = [...list];
+  // rows first (truss by truss, height by height), left to right: lines follow the rows
+  const row = (d: StageObject) => Math.round(d.y * 2) * 100 + Math.round(plugZ(d));
+  const left = [...list].sort((a, b) => row(a) - row(b) || a.x - b.x);
   let tail: StageObject | null = null;
   const line = { devices: 0, load: 0 };
   while (left.length) {
@@ -593,7 +622,8 @@ function chain(
     if (tail && o.free(tail)) {
       let best = CHAIN_HOP;
       for (let i = 0; i < left.length; i++) {
-        const d = dist(tail, left[i]);
+        // staying on the same row is preferred: a jump to another truss costs triple
+        const d = dist(tail, left[i]) + Math.abs(tail.y - left[i].y) * 2 + Math.abs(plugZ(tail) - plugZ(left[i])) * 2;
         if (d < best && o.canFollow(tail, left[i], line)) {
           best = d;
           pick = i;
@@ -694,22 +724,24 @@ export function autoWire(objectsIn: StageObject[], cablesIn: Cable[], kinds: Cab
 
   // ---------------- audio: stagebox (network to console) → active speakers / amp rack → passive speakers
   if (want.has("audio") || want.has("network")) {
-    const speakers = objects.filter((o) => o.type === "speaker" || o.type === "line-array" || o.type === "sub" || o.type === "booth");
+    const speakers = objects.filter(
+      (o) => o.type === "speaker" || o.type === "line-array" || o.type === "sub" || o.type === "monitor-wedge" || AUDIO_SOURCES.has(o.type),
+    );
     if (speakers.length && want.has("audio")) {
       const box = () => find("stagebox")[0] ?? add("stagebox", b.minX + 1, b.back + 0.8, true);
       const amp = () => find("amp-rack")[0] ?? add("amp-rack", b.minX - 1.5, b.back + 1);
       const fed = fedNow();
-      // DJ booth outputs go into the stagebox
-      for (const o of speakers.filter((s) => s.type === "booth")) {
+      // mics, instruments and the DJ booth: every output line into the stagebox
+      for (const o of speakers.filter((s) => AUDIO_SOURCES.has(s.type))) {
         const g = graph();
+        const n = portsOf(o).out.audio ?? 0;
         if (count(g.outOf.get(o.id), "audio") === 0) {
           const sb = box();
-          link("audio", o, sb);
-          link("audio", o, sb);
+          for (let i = 0; i < n; i++) link("audio", o, sb);
         }
       }
       // active boxes: one run per side and type, linked through
-      const active = speakers.filter((s) => (s.type === "line-array" || s.type === "sub") && !fed(s.id, "audio") && count(graph().into.get(s.id), "audio") === 0);
+      const active = speakers.filter((s) => (s.type === "line-array" || s.type === "sub" || s.type === "monitor-wedge") && !fed(s.id, "audio") && count(graph().into.get(s.id), "audio") === 0);
       const groups = new Map<string, StageObject[]>();
       for (const s of active) {
         const key = `${s.type}:${s.x < 0 ? "L" : "R"}`;
@@ -779,7 +811,7 @@ export function autoWire(objectsIn: StageObject[], cablesIn: Cable[], kinds: Cab
         if (isFoh(near)) return add("power-distro", 0, fohY + 1.4);
         const left = near.x < (b.minX + b.maxX) / 2;
         const n = find("power-distro").filter((d) => !isFoh(d) && d.x < (b.minX + b.maxX) / 2 === left).length;
-        return add("power-distro", left ? b.minX - 1.2 : b.maxX + 1.2, b.back + 0.4 + n * 1.1);
+        return add("power-distro", left ? b.minX - 2 : b.maxX + 2, b.back + 0.4 + n * 1.1); // clear of the truss towers beside the deck
       };
       const distroFor = (c: StageObject) =>
         sourceFor("power", c, () => find("power-distro").filter((x) => isFoh(x) === isFoh(c)), () => newDistro(c));
@@ -808,4 +840,54 @@ export function pruneCables(objects: StageObject[], cables: Cable[]): Cable[] {
   const ids = new Set(objects.map((o) => o.id));
   const res = cables.filter((c) => ids.has(c.from) && ids.has(c.to));
   return res.length === cables.length ? cables : res;
+}
+
+// ------------------------------------------------------------------ plain-language info
+
+/** What a cable kind does, for people who never patched a stage. Keys are English (see i18n). */
+export const KIND_PURPOSE: Record<CableKind, string> = {
+  power: "Power: brings 230 V electricity. Without it the device stays dark.",
+  dmx: "DMX control: carries the lighting console's commands (dimmer, colour, movement).",
+  audio: "Audio: carries the sound signal towards the sound desk and the speakers.",
+  video: "Video: carries the picture to the LED screens.",
+  network: "Network: links consoles, nodes and processors (Art-Net, Dante).",
+};
+
+const LIGHT_LIKE = new Set<ItemType>([...LIGHTS, ...SFX]);
+
+/** Role of one cable between two devices, in one plain sentence (English key + params). */
+export function cableRole(c: Cable, a: StageObject, b: StageObject): { text: string; p: Record<string, string> } {
+  const p = { a: a.name, b: b.name };
+  const chain = a.type === b.type || (LIGHT_LIKE.has(a.type) && LIGHT_LIKE.has(b.type)) || (LED_SURFACES.has(a.type) && LED_SURFACES.has(b.type));
+  switch (c.kind) {
+    case "power":
+      if (a.type === "power-distro") return { text: "{a} powers {b} (and the devices chained after it).", p };
+      if (chain) return { text: "Power link: {a} passes its power on to {b} (daisy-chain).", p };
+      return { text: "{a} supplies power to {b}.", p };
+    case "dmx":
+      if (a.type === "light-console") return { text: "The console {a} sends its commands to {b}.", p };
+      if (a.type === "dmx-node") return { text: "{a} hands the console's commands to {b}.", p };
+      if (chain) return { text: "DMX link: {a} passes the commands on to {b} (daisy-chain).", p };
+      return { text: "{a} controls {b}.", p };
+    case "audio":
+      if (b.type === "stagebox") return { text: "The sound of {a} goes into the stagebox {b}, then to the sound desk.", p };
+      if (a.type === "stagebox" && b.type === "audio-console") return { text: "Multicore: every stage channel of {a} runs to the sound desk {b}.", p };
+      if (b.type === "amp-rack") return { text: "{a} sends the mix to the amplifiers {b}.", p };
+      if (a.type === "amp-rack") return { text: "{a} drives the speaker {b}.", p };
+      return { text: "{a} sends sound to {b}.", p };
+    case "video":
+      if (b.type === "led-processor") return { text: "{a} plays the video content into the LED processor {b}.", p };
+      if (a.type === "led-processor") return { text: "{a} feeds the picture of the LED screen {b}.", p };
+      return { text: "{a} sends the picture to {b}.", p };
+    case "network":
+      return { text: "Network link between {a} and {b}.", p };
+  }
+}
+
+/** Every cable of a device, grouped: what feeds it and what it feeds. */
+export function connectionsOf(o: StageObject, objects: StageObject[], cables: Cable[]) {
+  const byId = new Map(objects.map((x) => [x.id, x]));
+  const into = cables.filter((c) => c.to === o.id && byId.has(c.from)).map((c) => ({ c, other: byId.get(c.from)! }));
+  const out = cables.filter((c) => c.from === o.id && byId.has(c.to)).map((c) => ({ c, other: byId.get(c.to)! }));
+  return { into, out, missing: requiredKinds(o).filter((k) => !into.some((x) => x.c.kind === k)) };
 }

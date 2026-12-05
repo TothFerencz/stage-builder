@@ -1,66 +1,83 @@
 "use client";
 
-import {
-  Box,
-  Cable,
-  Ellipsis,
-  GraduationCap,
-  Grid3x3,
-  Keyboard,
-  LayoutTemplate,
-  Maximize2,
-  Redo2,
-  SlidersVertical,
-  Square,
-  Undo2,
-  Users,
-} from "lucide-react";
+import { Cable, Compass, Gauge, GraduationCap, Grid3x3, Hammer, Keyboard, LayoutTemplate, Redo2, Settings, Sparkles, Undo2 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
-import { rendererRef } from "@/canvas/rendererRef";
-import type { View2D } from "@/lib/types";
+import { useState } from "react";
+import { useT } from "@/lib/i18n";
+import { MODES, type WorkMode } from "@/lib/shortcuts";
 import { useStage } from "@/store/useStage";
-import MonitorPanel, { HealthChip } from "../overlays/MonitorPanel";
-import { Btn, cx, Kbd, Segmented } from "../ui";
+import MonitorPanel from "../overlays/MonitorPanel";
 import StageMark from "../StageMark";
+import { Btn, cx, Kbd } from "../ui";
 import { useOutsideClose } from "./Menu";
 import ProjectMenu from "./ProjectMenu";
 import VolumeControl from "./VolumeControl";
 
 interface HeaderProps {
+  mode: WorkMode;
+  setMode: (m: WorkMode) => void;
   notify: (m: string) => void;
   openPresets: () => void;
   openHelp: () => void;
   openTour: () => void;
+  openGuide: () => void;
 }
 
+const MODE_ICON: Record<WorkMode, React.ReactNode> = {
+  build: <Hammer />,
+  show: <Sparkles />,
+  cables: <Cable />,
+};
+
 function Logo() {
+  const t = useT();
   const name = useStage((s) => s.projectName);
   const setName = useStage((s) => s.setProjectName);
   return (
-    <div className="mr-1 flex shrink-0 items-center gap-2.5 sm:mr-2">
-      <Link href="/" aria-label="Home" title="Home" className="relative h-7 w-7">
+    <div className="mr-1 flex shrink-0 items-center gap-2.5">
+      <Link href="/" aria-label="Home" title={t("Home")} className="relative h-7 w-7">
         <StageMark />
       </Link>
-      <div className="hidden leading-tight lg:block">
-        <div className="text-[13px] font-semibold tracking-tight text-white">Stage Builder</div>
-        <input
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          className="w-40 bg-transparent text-[11px] text-zinc-500 outline-none hover:text-zinc-300 focus:text-zinc-100"
-          title="Project name"
-        />
-      </div>
+      <input
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        className="hidden w-40 min-w-16 max-w-56 rounded-md bg-transparent [field-sizing:content] px-1 py-0.5 text-[13px] font-semibold text-white outline-none hover:bg-white/[0.05] focus:bg-black/30 xl:block"
+        title={t("Project name")}
+      />
     </div>
   );
 }
 
-/** Overflow menu: view toggles and help, so the header stays calm. */
-function MoreMenu({ openHelp, openTour }: { openHelp: () => void; openTour: () => void }) {
+/** The three work modes: what you are doing decides which panels and keys are active. */
+function ModeSwitch({ mode, setMode }: { mode: WorkMode; setMode: (m: WorkMode) => void }) {
+  const t = useT();
+  const modes = MODES;
+  return (
+    <div data-tour="modes" className="flex shrink-0 rounded-xl border border-white/[0.1] bg-black/25 p-1">
+      {modes.map((m) => (
+        <button
+          key={m.id}
+          type="button"
+          onClick={() => setMode(m.id)}
+          title={`${t(m.hint)} (Tab)`}
+          className={cx(
+            "flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-semibold transition-colors sm:px-3.5 [&>svg]:h-4 [&>svg]:w-4",
+            mode === m.id ? "bg-brand-400 text-zinc-950 shadow-[0_0_16px_-4px_rgba(242,177,61,0.7)]" : "text-zinc-300 hover:bg-white/[0.07] hover:text-white",
+          )}
+        >
+          {MODE_ICON[m.id]}
+          <span className="hidden sm:inline">{t(m.label)}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Settings: snapping, performance, help. */
+function SettingsMenu({ openHelp, openTour, openGuide, openMonitor }: { openHelp: () => void; openTour: () => void; openGuide: () => void; openMonitor: () => void }) {
+  const t = useT();
   const snap = useStage((s) => s.snap);
   const setSnap = useStage((s) => s.setSnap);
-  const showCrowd = useStage((s) => s.showCrowd);
-  const setShowCrowd = useStage((s) => s.setShowCrowd);
   const [open, setOpen] = useState(false);
   const ref = useOutsideClose(open, () => setOpen(false));
   const item = (icon: React.ReactNode, label: string, onClick: () => void, opts: { on?: boolean; hint?: string } = {}) => (
@@ -71,7 +88,7 @@ function MoreMenu({ openHelp, openTour }: { openHelp: () => void; openTour: () =
         onClick();
         if (opts.on === undefined) setOpen(false);
       }}
-      className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-zinc-200 hover:bg-white/[0.07] [&>svg]:h-4 [&>svg]:w-4 [&>svg]:text-zinc-400"
+      className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-zinc-100 hover:bg-white/[0.08] [&>svg]:h-4 [&>svg]:w-4 [&>svg]:text-zinc-400"
     >
       {icon}
       <span className="flex-1">{label}</span>
@@ -84,83 +101,56 @@ function MoreMenu({ openHelp, openTour }: { openHelp: () => void; openTour: () =
     </button>
   );
   return (
-    <div ref={ref} className="relative" data-tour="tour">
-      <Btn variant="ghost" active={open} onClick={() => setOpen((v) => !v)} title="More: view options, shortcuts, tour">
-        <Ellipsis />
+    <div ref={ref} className="relative" data-tour="help">
+      <Btn variant="ghost" active={open} onClick={() => setOpen((v) => !v)} title={t("Settings and help")}>
+        <Settings />
       </Btn>
       {open && (
-        <div role="menu" className="sb-pop absolute right-0 top-10 z-50 w-64 rounded-xl border border-white/10 bg-zinc-900/95 p-1.5 shadow-2xl shadow-black/60 backdrop-blur-xl">
-          <div className="px-2.5 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-500">View</div>
-          {item(<Grid3x3 />, "Snap to grid", () => setSnap(!snap), { on: snap })}
-          {item(<Users />, "Show audience", () => setShowCrowd(!showCrowd), { on: showCrowd })}
-          {item(<Maximize2 />, "Fit everything in view", () => rendererRef.current?.fitAll(), { hint: "F" })}
-          <div className="my-1 h-px bg-white/[0.06]" />
-          <div className="px-2.5 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-500">Help</div>
-          {item(<Keyboard />, "Keyboard shortcuts", openHelp, { hint: "?" })}
-          {item(<GraduationCap />, "Take the tour", openTour)}
+        <div role="menu" className="sb-pop absolute right-0 top-10 z-50 w-72 rounded-xl border border-white/10 bg-[#222328] p-1.5 shadow-2xl shadow-black/60">
+          {item(<Grid3x3 />, t("Snap and gravity"), () => setSnap(!snap), { on: snap })}
+          {item(<Gauge />, t("Performance"), openMonitor)}
+          <div className="my-1 h-px bg-white/[0.08]" />
+          {item(<Keyboard />, t("Keyboard shortcuts"), openHelp, { hint: "?" })}
+          {item(<Compass />, t("Step-by-step guide"), openGuide)}
+          {item(<GraduationCap />, t("Take the tour"), openTour)}
         </div>
       )}
     </div>
   );
 }
 
-export default function Header({ notify, openPresets, openHelp, openTour }: HeaderProps) {
-  const view = useStage((s) => s.view);
-  const setView = useStage((s) => s.setView);
+export default function Header({ mode, setMode, notify, openPresets, openHelp, openTour, openGuide }: HeaderProps) {
+  const t = useT();
   const canUndo = useStage((s) => s.past.length > 0);
   const canRedo = useStage((s) => s.future.length > 0);
   const dmxMode = useStage((s) => s.dmxMode);
-  const consoleMode = useStage((s) => s.consoleMode);
-  const setConsoleMode = useStage((s) => s.setConsoleMode);
   const { undo, redo } = useStage.getState();
   const [mon, setMon] = useState(false);
-  // the 2D button returns to the 2D view you used last (front or top)
-  const last2d = useRef<View2D>("front");
-  useEffect(() => {
-    if (view === "front" || view === "top") last2d.current = view;
-  }, [view]);
 
   return (
-    <header className="relative z-30 grid h-12 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-2xl border border-white/[0.06] bg-[#0c0c0d]/95 px-2 backdrop-blur sm:px-3">
-      {/* project */}
-      <div className="flex min-w-0 items-center gap-1">
+    <header className="relative z-30 flex h-14 shrink-0 items-center gap-2 rounded-2xl border border-white/[0.08] bg-[#1b1c20] px-2 sm:px-3">
+      <div className="flex min-w-0 flex-1 items-center gap-1">
         <Logo />
         <ProjectMenu notify={notify} openPresets={openPresets} />
-        <div className="mx-1 hidden h-5 w-px bg-white/[0.08] sm:block" />
-        <Btn variant="ghost" onClick={undo} disabled={!canUndo} title="Undo (⌘Z)">
+        <div className="mx-1 hidden h-5 w-px bg-white/[0.1] sm:block" />
+        <Btn variant="ghost" onClick={undo} disabled={!canUndo} title={`${t("Undo")} (⌘Z)`}>
           <Undo2 />
         </Btn>
         <div className="hidden sm:block">
-          <Btn variant="ghost" onClick={redo} disabled={!canRedo} title="Redo (⌘⇧Z)">
+          <Btn variant="ghost" onClick={redo} disabled={!canRedo} title={`${t("Redo")} (⌘⇧Z)`}>
             <Redo2 />
           </Btn>
         </div>
       </div>
 
-      {/* views */}
-      <div data-tour="views" className="justify-self-center">
-        <Segmented<"2d" | "3d" | "plan">
-          value={view === "front" || view === "top" ? "2d" : view}
-          onChange={(v) => setView(v === "2d" ? last2d.current : v)}
-          options={[
-            { id: "2d", label: <><Square /><span className="hidden sm:inline">2D</span></>, title: "2D drawing: front or top view (Tab)" },
-            { id: "3d", label: <><Box /><span className="hidden sm:inline">3D</span></>, title: "3D view – walk the stage with V (Tab)" },
-            { id: "plan", label: <><Cable /><span className="hidden sm:inline">Plan</span></>, title: "Cable plan: power, DMX, audio, video and network (Tab)" },
-          ]}
-          className="sm:w-60"
-        />
-      </div>
+      <ModeSwitch mode={mode} setMode={setMode} />
 
-      {/* status + modes */}
-      <div className="flex min-w-0 items-center justify-end gap-1">
-        <div className="hidden xl:block">
-          <HealthChip onClick={() => setMon((v) => !v)} />
-        </div>
+      <div className="flex shrink-0 items-center justify-end gap-1.5">
         {mon && <MonitorPanel onClose={() => setMon(false)} />}
         {dmxMode !== "off" && (
           <span
             className={cx(
-              "mr-1 hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10.5px] font-semibold tracking-wide sm:flex",
+              "hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10.5px] font-semibold tracking-wide sm:flex",
               dmxMode === "out" ? "border-emerald-400/30 bg-emerald-400/10 text-emerald-300" : "border-amber-400/30 bg-amber-400/10 text-amber-300",
             )}
           >
@@ -171,21 +161,15 @@ export default function Header({ notify, openPresets, openHelp, openTour }: Head
         <div className="hidden sm:block">
           <VolumeControl />
         </div>
-        <MoreMenu openHelp={openHelp} openTour={openTour} />
-        <div className="mx-1 hidden h-5 w-px bg-white/[0.08] sm:block" />
-        <div className="hidden sm:block" data-tour="console">
-          <Btn active={consoleMode} onClick={() => setConsoleMode(!consoleMode)} title="Lighting console mode (P)">
-            <SlidersVertical />
-            <span className="hidden lg:inline">Console</span>
-          </Btn>
-        </div>
+        <SettingsMenu openHelp={openHelp} openTour={openTour} openGuide={openGuide} openMonitor={() => setMon(true)} />
         <span data-tour="presets">
-          <Btn variant="primary" onClick={openPresets} title="Browse stages">
+          <Btn variant="primary" onClick={openPresets} title={t("Start from a ready-made stage design")}>
             <LayoutTemplate />
-            <span className="hidden lg:inline">Stages</span>
+            <span className="hidden lg:inline">{t("Stages")}</span>
           </Btn>
         </span>
       </div>
     </header>
   );
 }
+

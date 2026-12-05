@@ -34,6 +34,12 @@ const WALKABLE = new Set(["stage", "riser"]);
 /** Objects that block the way (if they overlap the body vertically). */
 const SOLID = new Set([
   "booth",
+  "barrier",
+  "drum-kit",
+  "guitar-amp",
+  "bass-amp",
+  "keyboard",
+  "led-ring",
   "speaker",
   "sub",
   "line-array",
@@ -72,6 +78,7 @@ export class WalkControls {
   private keys = new Set<WalkKey>();
   private dragging: { x: number; y: number } | null = null;
   private active = false;
+  private paused = false;
   private objects: StageObject[] = [];
   private fwd = new THREE.Vector3();
   private right = new THREE.Vector3();
@@ -83,6 +90,17 @@ export class WalkControls {
 
   get enabled() {
     return this.active;
+  }
+
+  get isPaused() {
+    return this.paused;
+  }
+
+  setPaused(paused: boolean) {
+    this.paused = paused;
+    this.keys.clear();
+    this.dragging = null;
+    if (paused && document.pointerLockElement === this.dom) document.exitPointerLock();
   }
 
   enable(objects: StageObject[], spawn: Spawn = "stage") {
@@ -117,6 +135,7 @@ export class WalkControls {
 
   /** Presses or releases a movement input (used by the on-screen pad). */
   press(k: WalkKey, down: boolean) {
+    if (this.paused) return;
     if (down) this.keys.add(k);
     else this.keys.delete(k);
   }
@@ -168,6 +187,15 @@ export class WalkControls {
   private surfaceAt(x: number, z: number, feet: number): number {
     let top = 0;
     for (const o of this.objects) {
+      if (o.type === "stairs") {
+        // a ramp: height grows towards the stair's upstage (local −z) end
+        if (!inside(o, x, z, 0)) continue;
+        const a = (-o.yaw * Math.PI) / 180;
+        const lz = (x - o.x) * Math.sin(a) + (z - o.y) * Math.cos(a);
+        const t = o.z + o.h * Math.min(1, Math.max(0, 0.5 - lz / o.d));
+        if (t <= feet + STEP && t > top) top = t;
+        continue;
+      }
       if (!WALKABLE.has(o.type)) continue;
       const t = o.z + o.h;
       if (t <= feet + STEP && t > top && inside(o, x, z, 0)) top = t;
@@ -179,6 +207,22 @@ export class WalkControls {
     for (const o of this.objects) {
       if (WALKABLE.has(o.type)) {
         if (o.z + o.h > feet + STEP && o.z < feet + EYE && inside(o, x, z, 0)) return true;
+      } else if (o.type === "roof") {
+        // only the four columns (and their ballast) block, the stage under the roof stays open
+        const c = Math.min(0.6, Math.max(0.4, o.w / 30));
+        for (const sx of [-1, 1])
+          for (const sz of [-1, 1]) {
+            const cx = o.x + sx * (o.w / 2 - c / 2);
+            const cz = o.y + sz * (o.d / 2 - c / 2);
+            if (Math.abs(x - cx) < c / 2 + RADIUS && Math.abs(z - cz) < c / 2 + RADIUS && feet < o.h) return true;
+            if (Math.abs(x - (cx + sx * (c / 2 + 0.7))) < 0.6 + RADIUS && Math.abs(z - cz) < 0.6 + RADIUS && feet < 0.7 - 0.1) return true;
+          }
+      } else if (o.type === "stairs") {
+        // the stair sides (rails) block; the steps themselves are a ramp (see surfaceAt)
+        const a = (-o.yaw * Math.PI) / 180;
+        const lx = (x - o.x) * Math.cos(a) - (z - o.y) * Math.sin(a);
+        const lz = (x - o.x) * Math.sin(a) + (z - o.y) * Math.cos(a);
+        if (Math.abs(lz) < o.d / 2 && Math.abs(lx) > o.w / 2 - 0.05 && Math.abs(lx) < o.w / 2 + RADIUS) return true;
       } else if (SOLID.has(o.type)) {
         if (o.z < feet + EYE && o.z + o.h > feet + 0.1 && inside(o, x, z, RADIUS)) return true;
       }
@@ -187,7 +231,7 @@ export class WalkControls {
   }
 
   update(dt: number, objects: StageObject[]) {
-    if (!this.active) return;
+    if (!this.active || this.paused) return;
     this.objects = objects;
     const k = this.keys;
     const speed = k.has("run") ? RUN : WALK;
@@ -243,6 +287,7 @@ export class WalkControls {
   }
 
   private onKeyDown = (e: KeyboardEvent) => {
+    if (this.paused) return;
     const t = e.target as HTMLElement;
     if (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT") return;
     const k = KEYMAP[e.code];
@@ -254,6 +299,7 @@ export class WalkControls {
   };
 
   private onKeyUp = (e: KeyboardEvent) => {
+    if (this.paused) return;
     const k = KEYMAP[e.code];
     if (k) this.keys.delete(k);
   };
@@ -261,6 +307,7 @@ export class WalkControls {
   private onBlur = () => this.keys.clear();
 
   private onPointerDown = (e: PointerEvent) => {
+    if (this.paused) return;
     if (e.button !== 0) return;
     if (e.pointerType === "mouse" && document.pointerLockElement !== this.dom) {
       // pointer lock may be refused (iframes, some browsers): drag-to-look still works
@@ -275,6 +322,7 @@ export class WalkControls {
   };
 
   private onPointerMove = (e: PointerEvent) => {
+    if (this.paused) return;
     if (!this.dragging || document.pointerLockElement === this.dom) return;
     this.look(e.clientX - this.dragging.x, e.clientY - this.dragging.y);
     this.dragging = { x: e.clientX, y: e.clientY };
@@ -285,6 +333,7 @@ export class WalkControls {
   };
 
   private onMouseMove = (e: MouseEvent) => {
+    if (this.paused) return;
     if (document.pointerLockElement === this.dom) this.look(e.movementX, e.movementY);
   };
 }

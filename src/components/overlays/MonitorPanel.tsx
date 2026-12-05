@@ -63,30 +63,6 @@ function Spark({ data, max, color, label, value }: { data: number[]; max: number
 
 const fmtMB = (v: number | null) => (v === null ? "n/a" : `${v.toFixed(0)} MB`);
 
-export function healthColor(s: MonitorSnapshot | null) {
-  if (!s) return "#71717a";
-  if (s.fps < 30 || (s.heapPct ?? 0) > 0.75) return "#f87171";
-  if (s.fps < 50 || (s.heapPct ?? 0) > 0.55) return "#fbbf24";
-  return "#34d399";
-}
-
-export function HealthChip({ onClick }: { onClick: () => void }) {
-  const s = useSnapshot();
-  const c = healthColor(s);
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      title="Performance and memory monitor"
-      className="mr-1 flex items-center gap-2 rounded-full border border-white/[0.08] bg-black/30 px-2.5 py-1 font-mono text-[10.5px] text-zinc-300 hover:border-white/20"
-    >
-      <span className="h-2 w-2 rounded-full" style={{ background: c, boxShadow: `0 0 8px ${c}` }} />
-      {s ? `${Math.round(s.fps)} fps` : "– fps"}
-      {s?.heapMB != null && <span className="text-zinc-500">{Math.round(s.heapMB)} MB</span>}
-      {s && s.level !== "high" && <span className="rounded bg-amber-400/15 px-1 text-amber-300">{s.level === "medium" ? "MED" : "LOW"}</span>}
-    </button>
-  );
-}
 
 export default function MonitorPanel({ onClose }: { onClose: () => void }) {
   const s = useSnapshot();
@@ -116,7 +92,7 @@ export default function MonitorPanel({ onClose }: { onClose: () => void }) {
         <div className="py-6 text-center text-xs text-zinc-500">Starting measurement…</div>
       ) : (
         <div className="space-y-2.5">
-          <Spark data={s.fpsHistory} max={70} color={s.fps < 30 ? "#f87171" : s.fps < 50 ? "#fbbf24" : "#34d399"} label="Frames / s · 2 min" value={`${Math.round(s.fps)} fps`} />
+          <Spark data={s.fpsHistory} max={125} color={s.fps < 30 ? "#f87171" : s.fps < 50 ? "#fbbf24" : "#34d399"} label="Frames / s · 2 min" value={`${Math.round(s.fps)} fps`} />
           {s.heapMB !== null ? (
             <Spark
               data={s.heapHistory}
@@ -144,7 +120,7 @@ export default function MonitorPanel({ onClose }: { onClose: () => void }) {
             <div className="mb-1.5 flex items-center justify-between text-[11.5px] text-zinc-400">
               <span>Graphics quality</span>
               <span className="text-[10.5px] text-zinc-500">
-                active: <b className="text-zinc-200">{s.level === "high" ? "high" : s.level === "medium" ? "medium" : "low"}</b>
+                active: <b className="text-zinc-200">{s.level}</b>
               </span>
             </div>
             <Segmented<QualitySetting>
@@ -155,9 +131,11 @@ export default function MonitorPanel({ onClose }: { onClose: () => void }) {
               }}
               options={[
                 { id: "auto", label: "Auto", title: "Automatic, based on FPS" },
-                { id: "high", label: "High" },
-                { id: "medium", label: "Medium" },
+                { id: "minimal", label: "Min", title: "Fastest: no bloom, no real light on surfaces" },
                 { id: "low", label: "Low" },
+                { id: "medium", label: "Med" },
+                { id: "high", label: "High" },
+                { id: "ultra", label: "Ultra", title: "Sharpest, heaviest" },
               ]}
             />
             <label className="mt-2 flex cursor-pointer items-center justify-between rounded-lg border border-white/[0.06] bg-black/20 px-2.5 py-2 text-[11.5px] text-zinc-300">

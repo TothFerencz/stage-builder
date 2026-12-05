@@ -2,6 +2,8 @@
 
 import { useStage } from "@/store/useStage";
 import { audio } from "./audio";
+import { youtubeLevel } from "./mixer";
+import { youtube } from "./youtube";
 import { monitor } from "./monitor";
 import { sfxAudio } from "./sfxAudio";
 import { FX_RESET, SHOWS } from "./shows";
@@ -16,6 +18,19 @@ function lerpColor(a: string, b: string, k: number) {
   const y = hexToNum(b);
   const c = (s: number) => Math.round(lerp((x >> s) & 255, (y >> s) & 255, k));
   return numToHex((c(16) << 16) | (c(8) << 8) | c(0));
+}
+
+/** Fixture effect layers / strobes and animated LED content keep a stage moving with no global effect. */
+function sceneMotion(objects: StageObject[]) {
+  let lights = false;
+  let leds = false;
+  for (const o of objects) {
+    const l = o.light;
+    if (l && l.on && ((l.strobe ?? 0) > 0 || (l.layers && Object.keys(l.layers).length > 0))) lights = true;
+    if (o.led && o.led.mode !== "solid" && o.led.mode !== "off" && o.led.brightness > 0) leds = true;
+    if (lights && leds) break;
+  }
+  return { lights, leds };
 }
 
 /**
@@ -55,6 +70,10 @@ class Engine {
       }
     };
   }
+
+  /** What keeps moving on its own in the current layout (recomputed when the layout changes). */
+  private motion = { lights: false, leds: false };
+  private motionFor: StageObject[] | null = null;
 
   /** Beat at which the current show step started. */
   private showStepStart = 0;
@@ -97,8 +116,10 @@ class Engine {
 
     audio.update(now);
     this.clock.real += dt;
-    this.clock.audioActive = audio.playing;
-    this.clock.audioLevel = audio.level;
+    // YouTube cannot be measured: its "level" is a kick envelope on the beat clock
+    const yt = youtube.playing;
+    this.clock.audioActive = audio.playing || yt;
+    this.clock.audioLevel = audio.playing ? audio.level : yt ? youtubeLevel(this.clock.beat) : 0;
     // sound-reactive mode: detected beats act like taps (tempo + phase)
     if (fx.audio && audio.playing && audio.beat) this.tap(now, true);
     this.advanceBeat(dt, s.bpm, fx.speed, s.beatFollow && !(fx.audio && audio.playing));
@@ -171,6 +192,26 @@ class Engine {
 
     // automatic show
     if (s.show) this.runShow(s.show);
+
+    // frame budget: tell the renderers whether anything moves (see monitor.fpsCap)
+    if (s.objects !== this.motionFor) {
+      this.motionFor = s.objects;
+      this.motion = sceneMotion(s.objects);
+    }
+    const fxMoves =
+      !fx.blackout &&
+      (fx.strobe || fx.rainbow || fx.chase || fx.movement !== "none" || (fx.dimmerFx ?? "none") !== "none" || (fx.colorFx ?? "none") !== "none");
+    monitor.animating =
+      fxMoves ||
+      this.motion.lights ||
+      !!s.show ||
+      !!this.fade ||
+      s.dmxMode !== "off" ||
+      audio.playing ||
+      yt ||
+      s.flash.length > 0 ||
+      this.particles.list.length > 0;
+    monitor.ambient = this.motion.leds || fx.haze > 0.01;
 
     if (s.dmxMode === "out") {
       encodeUniverse(objs, this.live, (o) => this.particles.isActive(o), this.universe);

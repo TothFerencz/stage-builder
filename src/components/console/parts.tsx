@@ -11,6 +11,8 @@ export function Module({ title, children, className, style, accent = "#f2b13d" }
     <div
       className={cx("relative rounded-[14px] px-3 pb-3 pt-7", className)}
       style={{
+        // live meters / tiles inside repaint only this module, not the whole desk
+        contain: "layout paint",
         background: "linear-gradient(180deg, #16171c 0%, #101115 100%)",
         boxShadow: "inset 0 1px 0 rgba(255,255,255,0.06), 0 0 0 1px rgba(0,0,0,0.9), 0 10px 24px -12px rgba(0,0,0,0.9)",
         ...style,
@@ -147,7 +149,7 @@ export function Key({
       }}
     >
       <span
-        className={cx("relative flex h-full flex-col items-center justify-center px-0.5 font-semibold uppercase leading-[11px]", big ? "text-[15px] tracking-[0.18em]" : "text-[9.5px] tracking-[0.06em]")}
+        className={cx("relative flex h-full flex-col items-center justify-center px-0.5 text-center font-semibold uppercase leading-[10px] [overflow-wrap:anywhere] [hyphens:auto]", big ? "text-[15px] tracking-[0.18em]" : "text-[9px] tracking-[0.02em]")}
         style={{ color: lit ? "#fff" : "#b6b8c2", textShadow: lit ? `0 0 8px ${led}` : undefined }}
       >
         {children}
@@ -329,7 +331,6 @@ export function CoverSwitch({ on, onChange, label }: { on: boolean; onChange: (v
             transform: open ? "rotateX(-112deg)" : "rotateX(0deg)",
             background: "linear-gradient(180deg, rgba(248,113,113,0.55), rgba(185,28,28,0.75))",
             boxShadow: "inset 0 1px 0 rgba(255,255,255,0.4), 0 0 0 1px rgba(0,0,0,0.6)",
-            backdropFilter: "blur(1px)",
             backfaceVisibility: "hidden",
           }}
           title="Lift the cover"

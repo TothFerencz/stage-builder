@@ -1,7 +1,15 @@
 "use client";
 
 import { ChevronDown } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { Children, type ReactNode, useState } from "react";
+import { tr } from "@/lib/i18n";
+
+/** Translates plain-text children (English keys, see i18n); elements pass through. */
+export function tx(node: ReactNode): ReactNode {
+  if (typeof node === "string") return tr(node);
+  if (Array.isArray(node)) return Children.map(node, (c) => (typeof c === "string" ? tr(c) : c));
+  return node;
+}
 
 export function cx(...c: (string | false | null | undefined)[]) {
   return c.filter(Boolean).join(" ");
@@ -37,18 +45,23 @@ export function Section({
   right,
   icon,
   collapsible = true,
+  defaultOpen = true,
 }: {
   title: string;
   children: ReactNode;
   right?: ReactNode;
   icon?: ReactNode;
   collapsible?: boolean;
+  /** Closed until the user opens it (remembered like every section). */
+  defaultOpen?: boolean;
 }) {
   // counts in titles ("Devices · 4") must not change the key
   const key = title.replace(/\d+/g, "#");
-  const [open, setOpen] = useState(() => !collapsible || !collapsedSet().has(key));
+  const [open, setOpen] = useState(() => !collapsible || (defaultOpen ? !collapsedSet().has(key) : collapsedSet().has(`+${key}`)));
   const toggle = () => {
-    setCollapsed(key, open);
+    // open-by-default sections remember being closed, closed-by-default ones being opened
+    if (defaultOpen) setCollapsed(key, open);
+    else setCollapsed(`+${key}`, !open);
     setOpen(!open);
   };
   return (
@@ -59,17 +72,17 @@ export function Section({
             type="button"
             onClick={toggle}
             aria-expanded={open}
-            title={open ? "Collapse" : "Expand"}
+            title={tr(open ? "Collapse" : "Expand")}
             className="-m-1 flex min-w-0 flex-1 items-center gap-1.5 rounded-md p-1 text-left text-[10.5px] font-semibold uppercase tracking-[0.16em] text-zinc-400 hover:text-zinc-200"
           >
             <ChevronDown className={cx("h-3.5 w-3.5 shrink-0 text-zinc-600 transition-transform", !open && "-rotate-90")} />
             {icon && <span className="text-zinc-500 [&>svg]:h-3.5 [&>svg]:w-3.5">{icon}</span>}
-            <span className="truncate">{title}</span>
+            <span className="truncate">{tr(title)}</span>
           </button>
         ) : (
           <h3 className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.16em] text-zinc-400">
             {icon && <span className="text-zinc-500 [&>svg]:h-3.5 [&>svg]:w-3.5">{icon}</span>}
-            {title}
+            {tr(title)}
           </h3>
         )}
         {open && right}
@@ -105,7 +118,7 @@ export function Slider({
   return (
     <label className="block">
       <div className="mb-1 flex justify-between text-[11.5px] text-zinc-400">
-        <span>{label}</span>
+        <span>{tx(label)}</span>
         <span className="font-mono text-[11px] tabular-nums text-zinc-200">
           {format ? format(value) : `${+value.toFixed(2)}${unit}`}
         </span>
@@ -192,7 +205,7 @@ export function Btn({
   return (
     <button
       type="button"
-      title={title}
+      title={title && tr(title)}
       disabled={disabled}
       onClick={onClick}
       className={cx(
@@ -210,7 +223,7 @@ export function Btn({
         className,
       )}
     >
-      {children}
+      {tx(children)}
     </button>
   );
 }
@@ -232,14 +245,14 @@ export function Segmented<T extends string>({
         <button
           key={o.id}
           type="button"
-          title={o.title}
+          title={o.title && tr(o.title)}
           onClick={() => onChange(o.id)}
           className={cx(
             "flex flex-1 items-center justify-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-all [&>svg]:h-3.5 [&>svg]:w-3.5",
             value === o.id ? "bg-white/[0.12] text-white shadow-inner" : "text-zinc-400 hover:text-zinc-100",
           )}
         >
-          {o.label}
+          {tx(o.label)}
         </button>
       ))}
     </div>
@@ -249,7 +262,7 @@ export function Segmented<T extends string>({
 export function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label?: ReactNode }) {
   return (
     <button type="button" onClick={() => onChange(!on)} className="flex w-full items-center justify-between gap-2 text-xs text-zinc-300">
-      {label}
+      {tx(label)}
       <span className={cx("relative h-5 w-9 shrink-0 rounded-full transition-colors", on ? "bg-brand-400" : "bg-white/10")}>
         <span className={cx("absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all", on ? "left-[18px]" : "left-0.5")} />
       </span>
@@ -303,7 +316,7 @@ export function ColorPicker({ value, onChange }: { value: string; onChange: (c: 
       <label
         className="relative h-[18px] w-[18px] cursor-pointer overflow-hidden rounded-full ring-1 ring-white/30"
         style={{ background: "conic-gradient(red, yellow, lime, cyan, blue, magenta, red)" }}
-        title="Custom color"
+        title={tr("Custom color")}
       >
         <input type="color" value={value} onChange={(e) => onChange(e.target.value)} className="absolute inset-0 cursor-pointer opacity-0" />
       </label>
@@ -317,8 +330,8 @@ export function Empty({ icon, title, children }: { icon: ReactNode; title: strin
       <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-white/[0.06] bg-white/[0.03] text-zinc-500 [&>svg]:h-5 [&>svg]:w-5">
         {icon}
       </div>
-      <div className="mb-1 text-sm font-medium text-zinc-200">{title}</div>
-      <div className="text-xs leading-5 text-zinc-500">{children}</div>
+      <div className="mb-1 text-sm font-medium text-zinc-200">{tr(title)}</div>
+      <div className="text-xs leading-5 text-zinc-500">{tx(children)}</div>
     </div>
   );
 }

@@ -7,22 +7,19 @@ import { SHOWS } from "@/lib/shows";
 import { useStage } from "@/store/useStage";
 import { TempoPanel } from "../TapPad";
 import { Btn, cx, Section } from "../ui";
+import { onFrame } from "@/lib/ticker";
 
 function Progress() {
   const bar = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    let raf = 0;
     let last = -1;
-    const loop = () => {
+    return onFrame(() => {
       const v = Math.round(engine.showProgress() * 500) / 500;
       if (bar.current && v !== last) {
         last = v;
         bar.current.style.transform = `scaleX(${v})`;
       }
-      raf = requestAnimationFrame(loop);
-    };
-    raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
+    });
   }, []);
   return (
     <div className="h-1.5 overflow-hidden rounded-full bg-white/10">

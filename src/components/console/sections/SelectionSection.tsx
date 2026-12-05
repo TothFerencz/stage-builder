@@ -1,27 +1,92 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { MapPin } from "lucide-react";
+import { engine } from "@/lib/engine";
 import { COLOR_FX, DIMMER_FX, GROUPS, MOVEMENTS } from "@/lib/constants";
 import type { StageObject } from "@/lib/types";
 import { useStage } from "@/store/useStage";
 import { cx } from "../../ui";
 import { Chip, ColorWheel, Key, Module, ScreenTabs, TouchScreen, XYPad } from "../parts";
 import { clamp, fanPan, targetIds } from "../shared";
+import { onFrame } from "@/lib/ticker";
 
 /** Section 1: touchscreen (fixtures, color, position, effects) and group keys. */
-type T1 = "fixture" | "color" | "position" | "effects";
+type T1 = "standby" | "fixture" | "color" | "position" | "effects";
 
 const PALETTES = ["#ffffff", "#fff1d6", "#ef4444", "#f97316", "#facc15", "#22c55e", "#22d3ee", "#3b82f6", "#8b5cf6", "#e879f9", "#f43f5e", "#14b8a6"];
 
+/** Neutral starting look for programming: bring every fixture up in white and stop live playback. */
+function activateStandby() {
+  const s = useStage.getState();
+  const ids = s.objects.filter((o) => o.light).map((o) => o.id);
+  engine.stopShow();
+  engine.startFade(s.objects, 0.3);
+  s.mapLights(ids, () => ({ color: "#ffffff", intensity: 1, on: true }), "standby");
+  s.setFx({ master: 1, blackout: false, haze: 0, fxSize: 1, strobe: false, rainbow: false, chase: false, movement: "none", dimmerFx: "none", colorFx: "none", audio: false });
+  s.setActiveCue(null);
+  s.select(ids);
+}
+
 function Screen1({ fixtures }: { fixtures: StageObject[] }) {
-  const [tab, setTab] = useState<T1>("fixture");
+  const buildMode = useStage((s) => s.buildMode);
+  const [tab, setTab] = useState<T1>(() => useStage.getState().buildMode ? "standby" : "fixture");
   const [page, setPage] = useState(0);
   const selected = useStage((s) => s.selected);
   const fx = useStage((s) => s.fx);
-  const { toggleSelect, mapLights, setFx } = useStage.getState();
+  const { toggleSelect, mapLights, setFx, select } = useStage.getState();
   const sel = new Set(selected);
   const first = fixtures.find((f) => sel.has(f.id))?.light ?? null;
   const posStart = useRef<Map<string, { pan: number; tilt: number }>>(new Map());
+
+  useEffect(() => {
+    setTab(buildMode ? "standby" : "fixture");
+    if (buildMode) activateStandby();
+  }, [buildMode]);
+
+  // the tiles and the position pad show the live output (effects, chases, movement), not just
+  // the programmed values: updated straight in the DOM every frame, no React re-render
+  const grid = useRef<HTMLDivElement>(null);
+  const pad = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const hex = (n: number) => `#${n.toString(16).padStart(6, "0")}`;
+    // last written state per element: the DOM is only touched when the output changes
+    const seen = new WeakMap<HTMLElement, string>();
+    const changed = (el: HTMLElement, key: string) => {
+      if (seen.get(el) === key) return false;
+      seen.set(el, key);
+      return true;
+    };
+    const loop = () => {
+      grid.current?.querySelectorAll<HTMLElement>("[data-live]").forEach((el) => {
+        const l = engine.live.get(el.dataset.live!);
+        if (!l || !changed(el, `${l.on}${l.intensity.toFixed(2)}${l.color}${l.pan | 0}${l.tilt | 0}`)) return;
+        const k = l.on ? l.intensity : 0;
+        const c = hex(l.color);
+        const bar = el.querySelector<HTMLElement>('[data-p="bar"]')!;
+        const lvl = el.querySelector<HTMLElement>('[data-p="lvl"]')!;
+        const dot = el.querySelector<HTMLElement>('[data-p="dot"]');
+        bar.style.background = k > 0.02 ? c : "#333";
+        bar.style.boxShadow = k > 0.02 ? `0 0 6px ${c}` : "none";
+        lvl.style.width = `${k * 100}%`;
+        if (dot) {
+          dot.style.left = `${50 + clamp(l.pan / 90, -1, 1) * 42}%`;
+          dot.style.top = `${50 + clamp(-l.tilt / 80, -1, 1) * 42}%`;
+          dot.style.background = k > 0.02 ? c : "#52525b";
+        }
+      });
+      pad.current?.querySelectorAll<HTMLElement>("[data-live]").forEach((el) => {
+        const l = engine.live.get(el.dataset.live!);
+        if (!l || !changed(el, `${l.on}${l.intensity > 0.02}${l.color}${l.pan | 0}${l.tilt | 0}`)) return;
+        el.style.left = `${50 + clamp(l.pan / 90, -1, 1) * 50}%`;
+        el.style.top = `${50 + clamp(-l.tilt / 80, -1, 1) * 50}%`;
+        el.style.background = hex(l.color);
+        el.style.opacity = l.on && l.intensity > 0.02 ? "0.9" : "0.25";
+      });
+    };
+    return onFrame(loop, 30);
+  }, []);
+  const movers = (selected.length ? fixtures.filter((f) => sel.has(f.id)) : fixtures).filter((f) => f.light!.kind !== "bar").slice(0, 24);
 
   const PER = 32;
   const pages = Math.max(1, Math.ceil(fixtures.length / PER));
@@ -31,18 +96,69 @@ function Screen1({ fixtures }: { fixtures: StageObject[] }) {
     <TouchScreen style={{ height: 300 }}>
       <ScreenTabs<T1>
         value={tab}
-        onChange={setTab}
+        onChange={(next) => {
+          setTab(next);
+          if (next === "standby") activateStandby();
+        }}
         tabs={[
+          { id: "standby", label: "Standby" },
           { id: "fixture", label: "Fixture" },
           { id: "color", label: "Color" },
           { id: "position", label: "Position" },
           { id: "effects", label: "Effects" },
         ]}
       />
-      <div className="h-[252px] p-2.5">
+      <div className="h-[252px] overflow-y-auto overscroll-y-contain touch-pan-y p-2.5 [scrollbar-width:thin]">
+        {tab === "standby" && (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-1.5 text-[10px] leading-4 text-zinc-400">
+                <MapPin className="h-3 w-3 shrink-0 text-brand-300" />
+                <span>Standby · all fixtures white. Select one or more below, then program them.</span>
+              </div>
+              <div className="flex shrink-0 gap-1">
+                <Chip on={false} onClick={() => select(fixtures.map((f) => f.id))}>All</Chip>
+                <Chip on={false} onClick={() => select([])}>Clear</Chip>
+              </div>
+            </div>
+            {GROUPS.map((g) => {
+              const members = fixtures.filter((f) => f.light!.group === g);
+              if (!members.length) return null;
+              const groupSelected = members.every((f) => sel.has(f.id));
+              return (
+                <section key={g} className="space-y-1">
+                  <div className="flex items-center justify-between px-1 text-[9px] font-semibold uppercase tracking-[0.14em] text-zinc-500">
+                    <span>Group {g} · {members.length}</span>
+                    <button
+                      type="button"
+                      onClick={() => select(groupSelected ? selected.filter((id) => !members.some((f) => f.id === id)) : [...new Set([...selected, ...members.map((f) => f.id)])])}
+                      className={cx("rounded px-1.5 py-0.5", groupSelected ? "bg-brand-400/15 text-brand-200" : "text-zinc-500 hover:bg-white/[0.06] hover:text-zinc-200")}
+                    >
+                      {groupSelected ? "Deselect group" : "Add group"}
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1">
+                    {members.map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => toggleSelect(f.id)}
+                        className={cx("min-w-0 rounded-md border px-1.5 py-1 text-left", sel.has(f.id) ? "border-brand-400/60 bg-brand-400/10" : "border-white/[0.06] bg-white/[0.03] hover:bg-white/[0.07]")}
+                      >
+                        <span className="block truncate text-[10px] font-semibold text-zinc-100">{f.name}</span>
+                        <span className="block truncate font-mono text-[8px] text-zinc-500">{f.type} · X{f.x.toFixed(1)} Y{f.y.toFixed(1)} Z{f.z.toFixed(1)}m</span>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              );
+            })}
+            {!fixtures.length && <div className="rounded-md bg-white/[0.03] p-3 text-center text-[10px] text-zinc-500">No fixtures yet. Add lights in Build mode and their group map will appear here.</div>}
+          </div>
+        )}
         {tab === "fixture" && (
           <div className="flex h-full flex-col">
-            <div className="grid flex-1 grid-cols-8 gap-1.5">
+            <div ref={grid} className="grid flex-1 grid-cols-8 gap-1.5">
               {Array.from({ length: PER }, (_, i) => {
                 const f = fixtures[pg * PER + i];
                 if (!f) return <div key={i} className="rounded-md bg-white/[0.02]" />;
@@ -52,15 +168,25 @@ function Screen1({ fixtures }: { fixtures: StageObject[] }) {
                   <button
                     key={f.id}
                     type="button"
+                    data-live={f.id}
+                    title={f.name}
                     onClick={() => toggleSelect(f.id)}
                     className={cx("relative flex flex-col overflow-hidden rounded-md px-1 pb-1 pt-0.5 text-left transition-all active:scale-95", on ? "bg-brand-400/20" : "bg-white/[0.05] hover:bg-white/[0.09]")}
                     style={on ? { boxShadow: "inset 0 0 0 1.5px #f2b13d" } : undefined}
                   >
-                    <span className="h-[3px] w-full rounded-full" style={{ background: L.on ? L.color : "#333", boxShadow: L.on ? `0 0 6px ${L.color}` : undefined }} />
+                    <span data-p="bar" className="h-[3px] w-full rounded-full" style={{ background: L.on ? L.color : "#333" }} />
                     <span className="mt-0.5 font-mono text-[12px] font-bold text-white">{pg * PER + i + 1}</span>
-                    <span className="truncate text-[8.5px] text-zinc-400">{f.name}</span>
+                    <span className="truncate text-[9px] text-zinc-400">{f.name}</span>
+                    {L.kind !== "bar" && (
+                      // live pan / tilt: the dot moves with the movement effect
+                      <span className="absolute right-1 top-[7px] h-[15px] w-[15px] rounded-[3px] bg-black/50 ring-1 ring-white/10">
+                        <span className="absolute left-1/2 top-0 h-full w-px bg-white/10" />
+                        <span className="absolute left-0 top-1/2 h-px w-full bg-white/10" />
+                        <span data-p="dot" className="absolute h-[5px] w-[5px] -translate-x-1/2 -translate-y-1/2 rounded-full" style={{ left: "50%", top: "50%" }} />
+                      </span>
+                    )}
                     <span className="mt-auto h-[3px] w-full overflow-hidden rounded-full bg-white/10">
-                      <span className="block h-full bg-amber-300" style={{ width: `${(L.on ? L.intensity : 0) * 100}%` }} />
+                      <span data-p="lvl" className="block h-full bg-amber-300" style={{ width: `${(L.on ? L.intensity : 0) * 100}%` }} />
                     </span>
                   </button>
                 );
@@ -113,6 +239,7 @@ function Screen1({ fixtures }: { fixtures: StageObject[] }) {
         )}
         {tab === "position" && (
           <div className="flex h-full items-center gap-4">
+            <div ref={pad} className="relative">
             <XYPad
               size={225}
               x={first ? clamp(first.pan / 90, -1, 1) : 0}
@@ -134,6 +261,13 @@ function Screen1({ fixtures }: { fixtures: StageObject[] }) {
                 });
               }}
             />
+              {/* live beams: where each light points right now, movement effects included */}
+              <div className="pointer-events-none absolute inset-0">
+                {movers.map((f) => (
+                  <span key={f.id} data-live={f.id} className="absolute h-[7px] w-[7px] -translate-x-1/2 -translate-y-1/2 rounded-full" />
+                ))}
+              </div>
+            </div>
             <div className="flex-1 space-y-2.5">
               <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-500">Position {selected.length ? "" : "· all"}</div>
               <div className="font-mono text-[12px] text-brand-200">

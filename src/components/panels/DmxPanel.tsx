@@ -8,6 +8,7 @@ import type { StageObject } from "@/lib/types";
 import { type DmxMode, useStage } from "@/store/useStage";
 import { ITEM_ICONS } from "../icons";
 import { Btn, cx, Section, Segmented } from "../ui";
+import { onFrame } from "@/lib/ticker";
 
 /** Live 512-channel monitor (canvas, rAF). */
 function Monitor({ highlight }: { highlight: Set<number> }) {
@@ -24,13 +25,9 @@ function Monitor({ highlight }: { highlight: Set<number> }) {
     const G = 1;
     c.width = COLS * (S + G);
     c.height = 16 * (S + G);
-    let raf = 0;
-    let frame = 0;
     const prev = new Int16Array(512).fill(-1);
     const draw = () => {
-      raf = requestAnimationFrame(draw);
       // ~20 updates a second is plenty for a channel overview; only changed cells are repainted
-      if (frame++ % 3) return;
       for (let i = 0; i < 512; i++) {
         const raw = engine.universe[i];
         const hi = hl.current.has(i);
@@ -45,8 +42,7 @@ function Monitor({ highlight }: { highlight: Set<number> }) {
         ctx.fillRect(x, y, S, S);
       }
     };
-    raf = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(raf);
+    return onFrame(draw, 20);
   }, []);
   return <canvas ref={ref} className="w-full rounded-lg bg-black/40 [image-rendering:pixelated]" />;
 }

@@ -14,6 +14,9 @@ class AudioEngine {
   /** Music volume 0..1 (does not affect the beat detector, which taps the signal before the gain). */
   volume = 0.8;
   private gain: GainNode | null = null;
+  private eq: { lo: BiquadFilterNode; mid: BiquadFilterNode; hi: BiquadFilterNode; pan: StereoPannerNode } | null = null;
+  /** Sound desk channel: gain (fader × mute × master), EQ in dB, pan -1..1. */
+  private mix = { gain: 1, lo: 0, mid: 0, hi: 0, pan: 0 };
   private avg = 0;
   private lastBeat = 0;
   private url = "";
@@ -42,13 +45,31 @@ class AudioEngine {
 
   setVolume(v: number) {
     this.volume = Math.max(0, Math.min(1, v));
-    if (this.gain && this.ctx) this.gain.gain.setTargetAtTime(this.volume, this.ctx.currentTime, 0.05);
+    this.applyMix();
     try {
       localStorage.setItem(SETTINGS_KEY, JSON.stringify({ volume: this.volume }));
     } catch {
       /* storage unavailable */
     }
     this.emit();
+  }
+
+  /** Sound desk channel settings (see mixer.ts). */
+  setMix(m: { gain: number; lo: number; mid: number; hi: number; pan: number }) {
+    this.mix = m;
+    this.applyMix();
+  }
+
+  private applyMix() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.gain?.gain.setTargetAtTime(this.volume * this.mix.gain, t, 0.05);
+    if (this.eq) {
+      this.eq.lo.gain.setTargetAtTime(this.mix.lo, t, 0.05);
+      this.eq.mid.gain.setTargetAtTime(this.mix.mid, t, 0.05);
+      this.eq.hi.gain.setTargetAtTime(this.mix.hi, t, 0.05);
+      this.eq.pan.pan.setTargetAtTime(this.mix.pan, t, 0.05);
+    }
   }
 
   load(file: File) {
@@ -61,9 +82,22 @@ class AudioEngine {
       this.analyser.fftSize = 1024;
       this.analyser.smoothingTimeConstant = 0.6;
       this.gain = this.ctx.createGain();
-      this.gain.gain.value = this.volume;
-      // source → analyser (full level, for beat detection) → gain → speakers
-      src.connect(this.analyser).connect(this.gain).connect(this.ctx.destination);
+      this.gain.gain.value = this.volume * this.mix.gain;
+      const lo = this.ctx.createBiquadFilter();
+      lo.type = "lowshelf";
+      lo.frequency.value = 120;
+      const mid = this.ctx.createBiquadFilter();
+      mid.type = "peaking";
+      mid.frequency.value = 1000;
+      mid.Q.value = 0.8;
+      const hi = this.ctx.createBiquadFilter();
+      hi.type = "highshelf";
+      hi.frequency.value = 6000;
+      const pan = this.ctx.createStereoPanner();
+      this.eq = { lo, mid, hi, pan };
+      // source → analyser (full level, for beat detection) → EQ → pan → gain → speakers
+      src.connect(this.analyser).connect(lo).connect(mid).connect(hi).connect(pan).connect(this.gain).connect(this.ctx.destination);
+      this.applyMix();
       this.data = new Uint8Array(this.analyser.frequencyBinCount);
     }
     if (this.url) URL.revokeObjectURL(this.url);

@@ -1,7 +1,7 @@
 import { clamp, CM, DEG, drawOrder, hitRect, snapTo, toLocal, viewRect } from "@/lib/geometry";
 import type { Camera, StageObject, View2D } from "@/lib/types";
-import { fromViewCenter, type Guide, settlePatches, snapMove, viewCenter } from "@/lib/placement";
-import { canMove, useStage } from "@/store/useStage";
+import { freeSpot, fromViewCenter, type Guide, settlePatches, solidMove, snapMove, viewCenter, withAttached } from "@/lib/placement";
+import { canMove, canPick, useStage } from "@/store/useStage";
 import { AIM_R, handles, near, type Point, round } from "./handles";
 
 type DragMode = "none" | "move" | "rotate" | "resize" | "aim" | "pan" | "marquee";
@@ -16,6 +16,10 @@ interface Drag {
   additive?: boolean;
   camStart?: Point;
   moved?: boolean;
+  /** Layout when the move started (drop check, see freeSpot). */
+  before?: StageObject[];
+  /** What a plain click (no drag) selects: the smallest item under the pointer. */
+  clickPick?: string;
 }
 
 /** What the interaction controller needs from the renderer. */
@@ -80,19 +84,30 @@ export class Interaction2D {
   }
 
   private hitTest(wx: number, wy: number): string | null {
+    return this.hitAll(wx, wy)[0] ?? null;
+  }
+
+  /**
+   * Everything under a point, best pick first: lights, then the smallest item. Big pieces
+   * (decks, trusses, LED walls) drawn over small gear must not steal the click.
+   */
+  private hitAll(wx: number, wy: number): string[] {
     const view = this.host.view;
     const ordered = drawOrder(useStage.getState().objects, view);
     const pad = 4 / this.host.pxPerM;
-    // lights win (they are small and mounted on trusses)
-    for (let i = ordered.length - 1; i >= 0; i--) {
-      const o = ordered[i];
-      if (o.light && hitRect(viewRect(o, view), wx, wy, pad)) return o.id;
-    }
-    for (let i = ordered.length - 1; i >= 0; i--) {
-      const o = ordered[i];
-      if (hitRect(viewRect(o, view), wx, wy, pad)) return o.id;
-    }
-    return null;
+    const hits: { id: string; rank: number }[] = [];
+    ordered.forEach((o, i) => {
+      const r = viewRect(o, view);
+      if (!hitRect(r, wx, wy, pad)) return;
+      if (o.type === "roof") {
+        // a roof is only picked at its frame (columns, grid), never in the open middle
+        const edge = Math.max(pad, 0.8);
+        if (hitRect({ ...r, w: r.w - edge * 2, h: r.h - edge * 2 }, wx, wy, 0)) return;
+      }
+      // area first; among equal sizes the one drawn on top
+      hits.push({ id: o.id, rank: (o.light ? 0 : 1e6) + r.w * r.h - i * 1e-6 });
+    });
+    return hits.sort((a, b) => a.rank - b.rank).map((h) => h.id);
   }
 
   private onDown(e: PointerEvent) {
@@ -123,10 +138,14 @@ export class Interaction2D {
       }
     }
 
-    const hit = this.hitTest(w.x, w.y);
+    // selection lock (outside Build) or a stage that just loaded: no picking
+    const hits = canPick() ? this.hitAll(w.x, w.y) : [];
+    // a click on gear inside the current selection drags the selection (a selected deck with
+    // gear on it); a click without a drag then selects the smallest item (see onUp)
+    const hit = hits.find((id) => s.selected.includes(id)) ?? hits[0] ?? null;
     if (hit) {
       if (e.shiftKey) {
-        s.toggleSelect(hit);
+        s.toggleSelect(hits[0]);
         return;
       }
       let sel = s.selected;
@@ -135,12 +154,16 @@ export class Interaction2D {
         s.select(sel);
       }
       const starts: Drag["starts"] = {};
-      for (const o of s.objects) if (sel.includes(o.id) && canMove(o)) starts[o.id] = { x: o.x, y: o.y, z: o.z };
+      // gear on a moved deck / under a moved truss comes along (towers too, in the floor plan)
+      const moving = new Set(withAttached(s.objects, sel.filter((id) => canMove(s.objects.find((o) => o.id === id))), s.view === "top", canMove));
+      for (const o of s.objects) if (moving.has(o.id) && canMove(o)) starts[o.id] = { x: o.x, y: o.y, z: o.z };
+      this.drag = { ...this.drag, clickPick: hits[0] };
       if (!starts[hit]) return;
-      this.drag = { ...this.drag, mode: "move", primary: hit, starts, moved: false };
+      this.drag = { ...this.drag, mode: "move", primary: hit, starts, moved: false, before: s.objects };
       return;
     }
     if (!e.shiftKey) s.select([]);
+    if (!canPick()) return;
     this.drag = { ...this.drag, mode: "marquee", additive: e.shiftKey, marquee: { x0: p.x, y0: p.y, x1: p.x, y1: p.y } };
   }
 
@@ -152,6 +175,8 @@ export class Interaction2D {
     const w = this.host.toWorld(p.x, p.y);
     const d = this.drag;
     const snap = s.snap && !e.altKey;
+    // resting on decks / hanging from trusses is not grid snapping: Alt alone turns it off
+    const rest = !e.altKey;
 
     switch (d.mode) {
       case "none": {
@@ -166,7 +191,7 @@ export class Interaction2D {
             else if (near(h.resize, p)) cursor = "nwse-resize";
           }
         }
-        this.hover = this.hitTest(w.x, w.y);
+        this.hover = canPick() ? this.hitTest(w.x, w.y) : null;
         if (this.hover && cursor === "default") cursor = "move";
         canvas.style.cursor = cursor;
         return;
@@ -209,16 +234,23 @@ export class Interaction2D {
           cv = r.v;
           this.guides = r.guides;
         }
+        const make = (dx: number, dv: number) => {
+          const patches: Record<string, Partial<StageObject>> = {};
+          for (const [id, st] of Object.entries(d.starts!)) {
+            const o = objects.find((x) => x.id === id)!;
+            const c = viewCenter({ ...o, ...st }, view);
+            patches[id] = fromViewCenter(o, view, c.x + dx, c.v + dv);
+          }
+          if (rest) settlePatches(objects, patches, view);
+          return patches;
+        };
         const dx = cx - c0.x;
         const dv = cv - c0.v;
-        const patches: Record<string, Partial<StageObject>> = {};
-        for (const [id, st] of Object.entries(d.starts!)) {
-          const o = objects.find((x) => x.id === id)!;
-          const c = viewCenter({ ...o, ...st }, view);
-          patches[id] = fromViewCenter(o, view, c.x + dx, c.v + dv);
-        }
-        if (snap) settlePatches(objects, patches, view);
-        s.patchMany(patches);
+        // slide along a blocking edge; when that fails too the item still follows the pointer
+        // and the drop moves it to the nearest free spot (onUp)
+        const cur = viewCenter(po, view);
+        const want = make(dx, dv);
+        s.patchMany(solidMove(objects, want, (axis) => (axis === "x" ? make(dx, cur.v - c0.v) : make(cur.x - c0.x, dv))) ?? want);
         return;
       }
       case "rotate": {
@@ -281,6 +313,16 @@ export class Interaction2D {
   private onUp() {
     this.guides = [];
     const d = this.drag;
+    const s0 = useStage.getState();
+    if (d.mode === "move" && d.moved && d.before && d.starts) {
+      // never leave an item inside another: nearest free spot, else back where it came from
+      const ids = Object.keys(d.starts);
+      const fix = freeSpot(d.before, s0.objects, ids, this.host.view === "front" ? "x" : "xy");
+      if (fix === null) s0.patchMany(Object.fromEntries(ids.map((id) => [id, { ...d.starts![id] }])));
+      else if (Object.keys(fix).length) s0.patchMany(fix);
+    } else if (d.clickPick && !d.moved && d.clickPick !== d.primary && d.mode !== "marquee") {
+      s0.select([d.clickPick]);
+    }
     if (d.mode === "marquee" && d.marquee) {
       const s = useStage.getState();
       const view = this.host.view;

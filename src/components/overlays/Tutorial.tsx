@@ -1,20 +1,13 @@
 "use client";
 
 import { ArrowLeft, ArrowRight, X } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { cx, Kbd } from "../ui";
-import { FEATURES } from "@/lib/features";
+import { useT } from "@/lib/i18n";
 
-const DONE_KEY = "stage-builder:tutorial-done";
+import { DONE_KEY } from "./tutorialSeen";
 
 /** Has the user finished or skipped the tour already? */
-export function tutorialSeen(): boolean {
-  try {
-    return localStorage.getItem(DONE_KEY) === "1";
-  } catch {
-    return true;
-  }
-}
 
 function markSeen() {
   try {
@@ -27,116 +20,72 @@ function markSeen() {
 interface Step {
   /** `data-tour` value of the element to highlight; none = centered card. */
   target?: string;
+  /** English text; translated when shown. */
   title: string;
-  body: ReactNode;
+  body: string;
+  /** Keys shown under the text. */
+  keys?: string[];
 }
 
 const STEPS: Step[] = [
   {
     title: "Welcome to Stage Builder",
-    body: (
-      <>
-        A one-minute tour of the studio. Skip it any time – you can start it again from the <b className="text-zinc-200">Tour</b> button in the header.
-      </>
-    ),
+    body: "A one-minute tour. Skip it any time – it is always in the settings menu (top right).",
   },
   {
-    target: "presets",
-    title: "Start from a stage",
-    body: "Festival main stages, clubs, theatres, TV studios and more – each with a complete rig, effects and cues. Fixture presets (movements, chases, colors) are on the Presets tab of the side panel.",
+    target: "modes",
+    title: "Three work modes",
+    body: "Build the stage, program the light show, then plan the cables. Each mode shows only its own tools and keys.",
+    keys: ["Tab"],
   },
   {
     target: "store",
-    title: "Add gear from the store",
-    body: (
-      <>
-        Drag stage decks, truss, speakers, LED walls, arches, lasers, effect machines and festival decor onto the stage. Shortcut: <Kbd>A</Kbd>
-      </>
-    ),
+    title: "Add gear and kits",
+    body: "Drag decks, truss, lights, LED walls and speakers onto the stage, or click to drop them in the middle. Kits build a whole light row or PA together with its truss.",
+    keys: ["A"],
+  },
+  {
+    target: "viewport",
+    title: "Nothing floats",
+    body: "Lights, LED walls and line arrays hang from the nearest truss; everything else stands on the deck or the floor. Move a deck or a truss and the gear on it moves too.",
+    keys: ["R", "Del", "⌘D"],
   },
   {
     target: "views",
     title: "Three views",
-    body: (
-      <>
-        Front and top views for precise layout, 3D to see the show. Switch with <Kbd>Tab</Kbd>.
-      </>
-    ),
-  },
-  {
-    target: "viewport",
-    title: "Edit right on the stage",
-    body: (
-      <>
-        Click to select, drag to move, use the handles to rotate, resize and aim lights. Arrows nudge, <Kbd>⌘D</Kbd> duplicates, <Kbd>Del</Kbd> deletes.
-      </>
-    ),
+    body: "Front and top views for precise layout, 3D to see the whole rig.",
+    keys: ["V"],
   },
   {
     target: "worklight",
     title: "Work light",
-    body: (
-      <>
-        Too dark to build? The work light lights up the whole stage in every view, show lights keep running on top. Toggle it any time with <Kbd>N</Kbd>.
-      </>
-    ),
+    body: "The stage stays lit while you build. Turn it off to see only the show lights.",
+    keys: ["N"],
   },
   {
     target: "lock",
     title: "Lock the layout",
-    body: (
-      <>
-        Done placing? Lock it with <Kbd>L</Kbd> so nothing moves by accident. Single items can be locked on the Item tab. Lights stay playable.
-      </>
-    ),
-  },
-  {
-    target: "walk",
-    title: "Stand where it happens",
-    body: (
-      <>
-        In 3D, jump onto the stage, into the crowd or behind the FOH desk (<Kbd>V</Kbd> cycles) and drag to look around. At FOH you play the show on the console:
-        faders, flash buttons, cue keys, GO and blackout.
-      </>
-    ),
+    body: "Done placing? Lock it so nothing moves by accident. Lights stay playable.",
+    keys: ["L"],
   },
   {
     target: "side",
     title: "Panels",
-    body: (
-      <>
-        Item settings, lighting desk, shows, SFX, cues and DMX. Collapse the panel with <Kbd>]</Kbd>, and fold any section by clicking its title.
-      </>
-    ),
+    body: "Settings of the selected item, and in Light show mode the effects, presets and cues.",
   },
   {
-    target: "cues",
-    title: "Cues on your keyboard",
-    body: (
-      <>
-        Every look sits on a key – press <Kbd>1</Kbd> <Kbd>2</Kbd> <Kbd>3</Kbd>… Tap the tempo with <Kbd>T</Kbd>. Fold this rail with <Kbd>[</Kbd>.
-      </>
-    ),
+    target: "showbar",
+    title: "Play the show",
+    body: "In Light show mode the bar under the stage plays the cues: GO steps to the next one, every cue also sits on a key.",
+    keys: ["Space", "1 … 0", "B"],
   },
   {
-    target: "console",
-    title: "Console mode",
-    body: (
-      <>
-        A full lighting desk with faders, executors and a programmer. Toggle with <Kbd>P</Kbd>.
-      </>
-    ),
-  },
-  {
-    target: "tour",
+    target: "help",
     title: "That's it",
-    body: (
-      <>
-        Press <Kbd>?</Kbd> for all shortcuts. This tour is always one click away here.
-      </>
-    ),
+    body: "All shortcuts, the language and this tour are in the settings menu. The bar under the stage always shows the keys of the current mode.",
+    keys: ["?"],
   },
-].filter((st) => st.target !== "walk" || FEATURES.viewpoints || FEATURES.walk);
+];
 
 const CARD_W = 340;
 const GAP = 12;
@@ -153,6 +102,7 @@ function targetRect(id?: string): DOMRect | null {
 
 /** Step-by-step coach marks over the editor. Esc skips, arrows / Enter navigate. */
 export default function Tutorial({ onClose }: { onClose: () => void }) {
+  const t = useT();
   const [i, setI] = useState(0);
   const [rect, setRect] = useState<DOMRect | null>(null);
   const step = STEPS[i];
@@ -208,7 +158,7 @@ export default function Tutorial({ onClose }: { onClose: () => void }) {
 
   const pad = 6;
   return (
-    <div className="fixed inset-0 z-[60]" role="dialog" aria-modal="true" aria-label="Tour">
+    <div className="fixed inset-0 z-[60]" role="dialog" aria-modal="true" aria-label={t("Tour")}>
       {rect ? (
         <div
           className="pointer-events-none absolute rounded-xl border-2 border-brand-400 transition-all duration-300"
@@ -228,14 +178,21 @@ export default function Tutorial({ onClose }: { onClose: () => void }) {
       <div className="sb-pop absolute rounded-2xl border border-white/10 bg-[#111112] p-4 shadow-2xl shadow-black" style={style}>
         <div className="mb-1 flex items-center justify-between gap-2">
           <span className="text-[10.5px] font-semibold uppercase tracking-[0.18em] text-brand-300">
-            Step {i + 1} / {STEPS.length}
+            {t("Step {i} / {n}", { i: i + 1, n: STEPS.length })}
           </span>
-          <button type="button" onClick={close} title="Skip the tour (Esc)" className="rounded-md p-1 text-zinc-500 hover:bg-white/5 hover:text-white">
+          <button type="button" onClick={close} title={`${t("Skip the tour")} (Esc)`} className="rounded-md p-1 text-zinc-500 hover:bg-white/5 hover:text-white">
             <X className="h-4 w-4" />
           </button>
         </div>
-        <h2 className="text-[15px] font-semibold text-white">{step.title}</h2>
-        <p className="mt-1.5 text-[13px] leading-5 text-zinc-400">{step.body}</p>
+        <h2 className="text-[15px] font-semibold text-white">{t(step.title)}</h2>
+        <p className="mt-1.5 text-[13px] leading-5 text-zinc-400">{t(step.body)}</p>
+        {step.keys && (
+          <div className="mt-2 flex flex-wrap gap-1">
+            {step.keys.map((k) => (
+              <Kbd key={k}>{k}</Kbd>
+            ))}
+          </div>
+        )}
         <div className="mt-4 flex items-center gap-2">
           <div className="flex flex-1 gap-1">
             {STEPS.map((_, k) => (
@@ -244,12 +201,12 @@ export default function Tutorial({ onClose }: { onClose: () => void }) {
           </div>
           {i === 0 ? (
             <button type="button" onClick={close} className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-zinc-400 hover:text-white">
-              Skip
+              {t("Skip")}
             </button>
           ) : (
             <button type="button" onClick={() => setI(i - 1)} className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-zinc-400 hover:text-white">
               <ArrowLeft className="h-3.5 w-3.5" />
-              Back
+              {t("Back")}
             </button>
           )}
           <button
@@ -257,7 +214,7 @@ export default function Tutorial({ onClose }: { onClose: () => void }) {
             onClick={() => (last ? close() : setI(i + 1))}
             className="flex items-center gap-1 rounded-lg bg-brand-400 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-brand-300"
           >
-            {last ? "Done" : i === 0 ? "Start tour" : "Next"}
+            {t(last ? "Done" : i === 0 ? "Start tour" : "Next")}
             {!last && <ArrowRight className="h-3.5 w-3.5" />}
           </button>
         </div>

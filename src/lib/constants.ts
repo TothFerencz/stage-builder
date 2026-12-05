@@ -5,10 +5,14 @@ export const GROUPS = ["A", "B", "C", "D", "E", "F"];
 /** Effect machine groups. */
 export const SFX_GROUPS = ["1", "2", "3", "4", "5"];
 
-/** First free number key (1..0) for a new cue. */
+/** Cue keys in order: 1…9, 0 for the ten main cues, then ⇧1…⇧0 for extra ones. */
+const DIGITS = "1234567890".split("").map((d) => `Digit${d}`);
+export const CUE_KEYS = [...DIGITS, ...DIGITS.map((k) => `Shift+${k}`)];
+
+/** First free cue key for a new cue: 1…0, then ⇧1…⇧0. */
 export function freeCueKey(used: Iterable<string | null>): string | null {
   const taken = new Set(used);
-  return ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"].map((d) => `Digit${d}`).find((k) => !taken.has(k)) ?? null;
+  return CUE_KEYS.find((k) => !taken.has(k)) ?? null;
 }
 
 export const LED_MODES: { id: LedMode; label: string }[] = [
@@ -89,7 +93,11 @@ export const SFX_META: { kind: SfxKind; label: string; color: string }[] = [
   { kind: "co2", label: "CO2", color: "#7dd3fc" },
   { kind: "spark", label: "Sparks", color: "#fbbf24" },
   { kind: "flame", label: "Flame", color: "#f97316" },
+  { kind: "waterfall", label: "Spark rain", color: "#fde68a" },
+  { kind: "streamer", label: "Streamers", color: "#f472b6" },
+  { kind: "pyro", label: "Pyro", color: "#fb923c" },
+  { kind: "bubble", label: "Bubbles", color: "#bae6fd" },
+  { kind: "snow", label: "Snow", color: "#e2e8f0" },
   { kind: "fog", label: "Fog", color: "#a5b4fc" },
 ];
 
-export const SFX_COLOR: Record<SfxKind, string> = Object.fromEntries(SFX_META.map((m) => [m.kind, m.color])) as Record<SfxKind, string>;

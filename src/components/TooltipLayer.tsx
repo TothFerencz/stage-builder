@@ -1,5 +1,6 @@
 "use client";
 
+import { tr } from "@/lib/i18n";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 const DELAY = 280;
@@ -37,7 +38,7 @@ export default function TooltipLayer() {
       const el = (e.target as Element | null)?.closest?.<HTMLElement>("[title], [data-tip]") ?? null;
       if (el?.hasAttribute("title")) {
         // React may set a new title on re-render: always take the latest one
-        if (el.title) el.dataset.tip = el.title;
+        if (el.title) el.dataset.tip = tr(el.title);
         el.removeAttribute("title");
       }
       if (el === cur) return;

@@ -1,20 +1,33 @@
 "use client";
 
-import { Cable, Footprints, Lightbulb, LightbulbOff, Lock, LockOpen, LogOut, Mountain, Music2, Users, UserX } from "lucide-react";
+import { Box, Footprints, MicVocal, Orbit, Users, Gauge, Lightbulb, LightbulbOff, Lock, LockOpen, LogOut, Maximize2, Square, Pencil, Check, SlidersHorizontal } from "lucide-react";
+import { useOutsideClose } from "../header/Menu";
 import { useEffect, useRef, useState } from "react";
 import type { Spawn, WalkKey } from "@/canvas3d/WalkControls";
 import { rendererRef, type ViewRenderer } from "@/canvas/rendererRef";
-import { FEATURES } from "@/lib/features";
-import { resolveScene, SCENE_OPTIONS } from "@/lib/scene";
-import type { CamSpot, ItemType, SceneSetting } from "@/lib/types";
+import { monitor, type QualitySetting } from "@/lib/monitor";
+import { useT } from "@/lib/i18n";
+import { KIT_BY_ID } from "@/lib/kits";
+import type { CamSpot, ItemType } from "@/lib/types";
 import { useStage } from "@/store/useStage";
 import ErrorBoundary from "../ErrorBoundary";
-import { Select } from "../Select";
-import PlanView from "../plan/PlanView";
+import { Loading, lazyPart } from "../Loading";
+
+const PlanView = lazyPart("Loading the cable plan…", () => import("../plan/PlanView"));
+import Inspector from "../panels/Inspector";
+import SelectionInfo from "../SelectionInfo";
 import { PRESET_DND_MIME } from "@/lib/lightPresets";
 import { applyLightPreset } from "../presets/applyLightPreset";
-import { STORE_DND_MIME } from "../store/dnd";
+import { KIT_DND_MIME, STORE_DND_MIME } from "../store/dnd";
+import { placeKit } from "../store/StoreDrawer";
 import { cx, Kbd, TOOL, TOOL_OFF, TOOL_ON } from "../ui";
+
+/** 3D camera viewpoints: the free overview for building, two fixed eyes for watching the show. */
+const CAMS: { id: CamSpot; label: string; title: string; icon: React.ReactNode }[] = [
+  { id: "orbit", label: "Overview", title: "Free camera: drag to turn, wheel to zoom. Best for building", icon: <Orbit /> },
+  { id: "crowd", label: "Audience", title: "Watch the show from the crowd (drag to look around)", icon: <Users /> },
+  { id: "stage", label: "On stage", title: "Stand on the stage and look at the audience (drag to look around)", icon: <MicVocal /> },
+];
 
 type Mount = (host: HTMLElement, onLost: () => void) => Promise<ViewRenderer & { destroy(): void }>;
 
@@ -35,8 +48,9 @@ const mount3D: Mount = async (host, onLost) => {
   return new Stage3D(host, onLost);
 };
 
-function RendererHost({ mount, onLost }: { mount: Mount; onLost: () => void }) {
+function RendererHost({ mount, onLost, label }: { mount: Mount; onLost: () => void; label: string }) {
   const host = useRef<HTMLDivElement>(null);
+  const [ready, setReady] = useState(false);
   const lostRef = useRef(onLost);
   useEffect(() => {
     lostRef.current = onLost;
@@ -49,6 +63,13 @@ function RendererHost({ mount, onLost }: { mount: Mount; onLost: () => void }) {
       if (cancelled) return created.destroy();
       r = created;
       rendererRef.current = created;
+      // the first frames build the scene: keep the card up for two frames more
+      requestAnimationFrame(() => requestAnimationFrame(() => !cancelled && setReady(true)));
+    }).catch((e) => {
+      // no WebGL context at all (blocked by the browser, GPU gone): counts as a loss
+      if (cancelled) return;
+      console.warn("3D view could not start:", e);
+      lostRef.current();
     });
     return () => {
       cancelled = true;
@@ -57,23 +78,20 @@ function RendererHost({ mount, onLost }: { mount: Mount; onLost: () => void }) {
       r.destroy();
     };
   }, [mount]);
-  return <div ref={host} className="absolute inset-0" />;
+  return (
+    <>
+      <div ref={host} className="absolute inset-0" />
+      {!ready && <Loading label={label} />}
+    </>
+  );
 }
 
-
-/** Fixed 3D viewpoints (free walking is a later feature). */
-const VIEWPOINTS: { id: CamSpot; label: string; title: string }[] = [
-  { id: "orbit", label: "Free", title: "Free camera: orbit, pan and zoom around the rig" },
-  { id: "stage", label: "Stage", title: "Stand on the stage, looking at the crowd" },
-  { id: "crowd", label: "Crowd", title: "Stand in the crowd, looking at the stage" },
-  { id: "foh", label: "FOH", title: "Stand at the FOH lighting desk – play the show from the console" },
-];
 
 const SPAWNS: { id: Spawn; label: string }[] = [
   { id: "stage", label: "On stage" },
   { id: "booth", label: "DJ booth" },
-  { id: "crowd", label: "In the crowd" },
-  { id: "foh", label: "FOH desk" },
+  { id: "crowd", label: "Audience area" },
+  { id: "foh", label: "FOH position" },
 ];
 
 /** Hold-to-move button of the on-screen pad (touch devices). */
@@ -97,7 +115,10 @@ function PadKey({ k, children, className }: { k: WalkKey; children: React.ReactN
 
 /** First-person HUD: crosshair, controls, spawn points, exit. */
 function WalkHud() {
+  const t = useT();
   const setWalk = useStage((s) => s.setWalk);
+  const walkEdit = useStage((s) => s.walkEdit);
+  const setWalkEdit = useStage((s) => s.setWalkEdit);
   const hasBooth = useStage((s) => s.objects.some((o) => o.type === "booth"));
   const [locked, setLocked] = useState(false);
   useEffect(() => {
@@ -118,8 +139,16 @@ function WalkHud() {
           className="flex items-center gap-1.5 rounded-xl bg-brand-400 px-2.5 py-1.5 text-xs font-semibold text-zinc-950 shadow-lg shadow-black/50 hover:bg-brand-300"
         >
           <LogOut className="h-3.5 w-3.5" />
-          Exit walk
-          <Kbd className="border-black/20 bg-black/10 text-zinc-900">V</Kbd>
+          {t("Exit walk")}
+          <Kbd className="border-black/20 bg-black/10 text-zinc-900">Esc</Kbd>
+        </button>
+        <button
+          type="button"
+          onClick={() => setWalkEdit(!walkEdit)}
+          className={cx("flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold shadow-lg shadow-black/50", walkEdit ? "border-emerald-300/40 bg-emerald-300 text-zinc-950" : "border-white/15 bg-black/60 text-zinc-200 backdrop-blur hover:border-brand-400/50 hover:text-white")}
+        >
+          {walkEdit ? <Check className="h-3.5 w-3.5" /> : <Pencil className="h-3.5 w-3.5" />}
+          {t(walkEdit ? "Done editing" : "Edit objects")}
         </button>
         {SPAWNS.filter((s) => s.id !== "booth" || hasBooth).map((s) => (
           <button
@@ -128,22 +157,22 @@ function WalkHud() {
             onClick={() => rendererRef.current?.spawn?.(s.id)}
             className="rounded-xl border border-white/10 bg-black/60 px-2.5 py-1.5 text-xs font-medium text-zinc-200 backdrop-blur hover:border-brand-400/50 hover:text-white"
           >
-            {s.label}
+            {t(s.label)}
           </button>
         ))}
       </div>
       <div className="pointer-events-none absolute bottom-3 left-1/2 z-10 hidden -translate-x-1/2 items-center gap-3 rounded-xl border border-white/10 bg-black/60 px-3 py-1.5 text-[11px] text-zinc-300 backdrop-blur pointer-fine:flex">
         <span>
-          <Kbd>W</Kbd> <Kbd>A</Kbd> <Kbd>S</Kbd> <Kbd>D</Kbd> move
+          <Kbd>W</Kbd> <Kbd>A</Kbd> <Kbd>S</Kbd> <Kbd>D</Kbd> {t("move")}
         </span>
         <span>
-          <Kbd>⇧</Kbd> run
+          <Kbd>⇧</Kbd> {t("run")}
         </span>
         <span>
-          <Kbd>Space</Kbd> jump
+          <Kbd>Space</Kbd> {t("jump")}
         </span>
-        <span className="text-zinc-400">{locked ? "Esc releases the mouse" : "Click the view to look around"}</span>
-        <span className="text-zinc-500">· cue keys still work</span>
+        <span className="text-zinc-400">{t(walkEdit ? "Drag to move · change settings in the panel" : locked ? "Aim at an object and click to edit · Esc releases the mouse" : "Click an object to edit it · click empty space to look around")}</span>
+        <span className="text-zinc-500">· {t("cue keys still work")}</span>
       </div>
       <div className="absolute bottom-4 left-4 z-10 hidden grid-cols-3 gap-1.5 pointer-coarse:grid">
         <span />
@@ -154,171 +183,153 @@ function WalkHud() {
         <PadKey k="right">▶</PadKey>
       </div>
       <div className="absolute bottom-4 right-4 z-10 hidden flex-col gap-1.5 pointer-coarse:flex">
-        <PadKey k="jump" className="w-16">Jump</PadKey>
-        <PadKey k="run" className="w-16">Run</PadKey>
+        <PadKey k="jump" className="w-16">{t("Jump")}</PadKey>
+        <PadKey k="run" className="w-16">{t("Run")}</PadKey>
       </div>
     </>
   );
 }
 
-/** View controls for the toolbar above the stage: 2D front/top, work light, lock, 3D venue, crowd, cables, walk. */
-export function ViewTools() {
-  const view = useStage((s) => s.view);
-  const walk = useStage((s) => s.walk);
-  const locked = useStage((s) => s.layoutLocked);
-  const setLocked = useStage((s) => s.setLayoutLocked);
-  const consoleMode = useStage((s) => s.consoleMode);
-  const work = useStage((s) => s.workLight);
-  const setWork = useStage((s) => s.setWorkLight);
-  const is3d = useStage((s) => s.view === "3d");
-  const scene = useStage((s) => s.scene);
-  const setScene = useStage((s) => s.setScene);
-  const presetId = useStage((s) => s.presetId);
-  const camSpot = useStage((s) => s.camSpot);
-  const setCamSpot = useStage((s) => s.setCamSpot);
-  const setWalk = useStage((s) => s.setWalk);
-  const crowdMotion = useStage((s) => s.crowdMotion);
-  const showCrowd = useStage((s) => s.showCrowd);
-  const setShowCrowd = useStage((s) => s.setShowCrowd);
-  const isFront = useStage((s) => s.view === "front");
-  const setCrowdMotion = useStage((s) => s.setCrowdMotion);
-  const cables3d = useStage((s) => s.cables3d);
-  const setCables3d = useStage((s) => s.setCables3d);
-  const hasCables = useStage((s) => s.cables.length > 0);
-  if (walk || consoleMode) return null;
-  const autoLabel = SCENE_OPTIONS.find((o) => o.id === resolveScene("auto", presetId))?.label;
-  const btn = TOOL;
-  const on = TOOL_ON;
-  const off = TOOL_OFF;
+const VIEWS: { id: "front" | "top" | "3d"; label: string; title: string }[] = [
+  { id: "front", label: "Front", title: "Front view: heights, truss and beams" },
+  { id: "top", label: "Top", title: "Top view: floor plan" },
+  { id: "3d", label: "3D", title: "3D view: see the whole rig" },
+];
+
+/** View controls over the stage: front / top / 3D, work light, lock, fit, walk, cable runs. */
+const QUALITY: { id: QualitySetting; label: string }[] = [
+  { id: "auto", label: "Auto" },
+  { id: "minimal", label: "Min" },
+  { id: "low", label: "Low" },
+  { id: "medium", label: "Mid" },
+  { id: "high", label: "High" },
+  { id: "ultra", label: "Ultra" },
+];
+
+/** 3D render quality: fewer real lights, no bloom and a lower resolution make the 3D view lighter. */
+/** One toggle row of the View menu. */
+function MenuRow({ icon, label, hint, on, onClick }: { icon: React.ReactNode; label: string; hint?: string; on?: boolean; onClick: () => void }) {
   return (
-    <div className="flex min-w-0 items-center gap-1.5">
-      {(view === "front" || view === "top") && (
-        <div className="flex h-8 shrink-0 rounded-lg border border-white/[0.07] bg-white/[0.03] p-0.5">
-          {(["front", "top"] as const).map((v) => (
-            <button
-              key={v}
-              type="button"
-              onClick={() => useStage.getState().setView(v)}
-              title={v === "front" ? "Front view: heights, truss and beams" : "Top view: floor plan and depth"}
-              className={cx("rounded-md px-2.5 text-xs font-semibold transition-colors", view === v ? "bg-white/[0.12] text-white" : "text-zinc-400 hover:text-white")}
-            >
-              {v === "front" ? "Front" : "Top"}
-            </button>
-          ))}
-        </div>
-      )}
-      {(view === "front" || view === "top") && <span className="mx-0.5 h-5 w-px shrink-0 bg-white/[0.08]" />}
-      <button
-        type="button"
-        data-tour="worklight"
-        onClick={() => setWork(!work)}
-        title={work ? "Work light off: show lights only (N)" : "Work light on: light up the stage while building (N)"}
-        className={cx(btn, work ? on : off)}
-      >
-        {work ? <Lightbulb className="h-3.5 w-3.5" /> : <LightbulbOff className="h-3.5 w-3.5" />}
-        <span className="hidden sm:inline">Work light</span>
+    <button
+      type="button"
+      role="menuitem"
+      onClick={onClick}
+      className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-zinc-200 hover:bg-white/[0.07] [&>svg]:h-4 [&>svg]:w-4 [&>svg]:shrink-0 [&>svg]:text-zinc-400"
+    >
+      {icon}
+      <span className="flex-1">{label}</span>
+      {hint && <Kbd>{hint}</Kbd>}
+      {on !== undefined && <span className={cx("h-2 w-2 rounded-full", on ? "bg-brand-400" : "bg-white/15")} />}
+    </button>
+  );
+}
+
+/** Everything about the view that is not the camera: one menu instead of a row of buttons. */
+function ViewMenu({ is3d }: { is3d: boolean }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const ref = useOutsideClose(open, () => setOpen(false));
+  const locked = useStage((s) => s.layoutLocked);
+  const work = useStage((s) => s.workLight);
+  const [q, setQ] = useState<QualitySetting>(() => monitor.setting);
+  const s = useStage.getState();
+  return (
+    <div ref={ref} className="relative">
+      <button type="button" onClick={() => setOpen(!open)} className={cx(TOOL, open ? TOOL_ON : TOOL_OFF)} title={t("View options")}>
+        <SlidersHorizontal />
+        <span className="hidden sm:inline">{t("View")}</span>
+        {locked && <Lock className="text-brand-300" />}
       </button>
-      <button
-        type="button"
-        data-tour="lock"
-        onClick={() => setLocked(!locked)}
-        title={locked ? "Unlock the layout (L)" : "Lock the layout: nothing can be moved (L)"}
-        className={cx(btn, locked ? on : off)}
-      >
-        {locked ? <Lock className="h-3.5 w-3.5" /> : <LockOpen className="h-3.5 w-3.5" />}
-        <span className="hidden sm:inline">{locked ? "Locked" : "Lock"}</span>
-      </button>
-      {is3d && (
-        <Select<SceneSetting>
-          className="!w-auto max-w-[200px] shrink-0 bg-white/[0.03]"
-          icon={<Mountain />}
-          title="Venue around the stage in the 3D view"
-          value={scene}
-          onChange={setScene}
-          options={SCENE_OPTIONS.map((o) => ({ value: o.id, label: o.id === "auto" ? `Auto (${autoLabel})` : o.label }))}
-        />
-      )}
-      {(is3d || isFront) && (
-        <div className="flex h-8 shrink-0 overflow-hidden rounded-lg border border-white/[0.07] bg-white/[0.03]">
-          <button
-            type="button"
-            onClick={() => setShowCrowd(!showCrowd)}
-            title={showCrowd ? "Hide the audience" : "Show the audience"}
-            className={cx(
-              "flex items-center gap-1.5 px-2.5 text-xs font-semibold transition-colors",
-              showCrowd ? "bg-brand-400/10 text-brand-200" : "text-zinc-400 hover:text-white",
-            )}
-          >
-            {showCrowd ? <Users className="h-3.5 w-3.5" /> : <UserX className="h-3.5 w-3.5" />}
-            <span className="hidden sm:inline">Crowd</span>
-          </button>
-          {is3d && showCrowd && (
-            <button
-              type="button"
-              onClick={() => setCrowdMotion(!crowdMotion)}
-              title={crowdMotion ? "Crowd motion off: the audience stands still" : "Crowd motion on: the audience dances to the show"}
-              className={cx(
-                "flex items-center gap-1.5 border-l border-white/[0.07] px-2.5 text-xs font-semibold transition-colors",
-                crowdMotion ? "bg-brand-400/10 text-brand-200" : "text-zinc-400 hover:text-white",
-              )}
-            >
-              <Music2 className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Dance</span>
-            </button>
-          )}
-        </div>
-      )}
-      {is3d && hasCables && (
-        <button
-          type="button"
-          onClick={() => setCables3d(!cables3d)}
-          title={cables3d ? "Hide the cable runs" : "Show the cable runs of the plan"}
-          className={cx(btn, cables3d ? on : off)}
-        >
-          <Cable className="h-3.5 w-3.5" />
-          <span className="hidden sm:inline">Cables</span>
-        </button>
-      )}
-      {FEATURES.viewpoints && (
-      <div data-tour="walk" className="flex overflow-hidden rounded-xl border border-white/10 bg-black/60 shadow-lg shadow-black/50 backdrop-blur">
-        {VIEWPOINTS.map((v) => {
-          const on = is3d && camSpot === v.id;
-          return (
-            <button
-              key={v.id}
-              type="button"
+      {open && (
+        <div role="menu" className="absolute left-0 top-10 z-50 w-64 rounded-xl border border-white/[0.1] bg-[#1e1f24] p-1.5 shadow-2xl shadow-black/60">
+          <MenuRow icon={work ? <Lightbulb /> : <LightbulbOff />} label={t("Work light")} hint="N" on={work} onClick={() => s.setWorkLight(!work)} />
+          <MenuRow icon={locked ? <Lock /> : <LockOpen />} label={t("Lock layout")} hint="L" on={locked} onClick={() => s.setLayoutLocked(!locked)} />
+          <MenuRow
+            icon={<Maximize2 />}
+            label={t("Fit everything in view")}
+            hint="F"
+            onClick={() => {
+              rendererRef.current?.fitAll();
+              setOpen(false);
+            }}
+          />
+          {is3d && (
+            <MenuRow
+              icon={<Footprints />}
+              label={t("Walk on the stage")}
               onClick={() => {
-                setCamSpot(v.id);
-                if (!is3d) useStage.getState().setView("3d");
+                s.setWalk(true);
+                setOpen(false);
               }}
-              title={`${v.title} (V cycles)`}
-              className={cx("px-2.5 py-1.5 text-xs font-semibold transition-colors", on ? "bg-brand-400 text-zinc-950" : "text-zinc-300 hover:bg-white/5 hover:text-white")}
-            >
-              {v.label}
-            </button>
-          );
-        })}
-      </div>
-      )}
-      {FEATURES.walk && (
-        <button
-          type="button"
-          data-tour={FEATURES.viewpoints ? undefined : "walk"}
-          onClick={() => setWalk(true)}
-          title="Walk on the stage in first person (V)"
-          className={cx(btn, off)}
-        >
-          <Footprints />
-          <span className="hidden sm:inline">Walk the stage</span>
-        </button>
+            />
+          )}
+          <div className="mt-1 border-t border-white/[0.07] px-2.5 pb-1 pt-2">
+            <div className="mb-1.5 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+              <Gauge className="h-3.5 w-3.5" />
+              {t("Quality")}
+            </div>
+            <div className="grid grid-cols-3 gap-1">
+              {QUALITY.map((o) => (
+                <button
+                  key={o.id}
+                  type="button"
+                  onClick={() => {
+                    setQ(o.id);
+                    monitor.setSetting(o.id);
+                  }}
+                  className={cx("rounded-md py-1 text-[11.5px] font-semibold", q === o.id ? "bg-brand-400 text-zinc-950" : "bg-white/[0.05] text-zinc-300 hover:bg-white/[0.1]")}
+                >
+                  {t(o.label)}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
 }
 
-export default function Viewport() {
+export function ViewTools() {
+  const t = useT();
   const view = useStage((s) => s.view);
   const walk = useStage((s) => s.walk);
+  const consoleMode = useStage((s) => s.consoleMode);
+  const spot = useStage((s) => s.camSpot);
+  if (walk || view === "plan") return null;
+  const is3d = view === "3d";
+  const seg = "flex h-8 shrink-0 rounded-lg border border-white/[0.1] bg-white/[0.04] p-0.5";
+  const btn = (on: boolean) => cx("flex items-center gap-1 rounded-md px-2.5 text-xs font-semibold transition-colors [&>svg]:h-3.5 [&>svg]:w-3.5", on ? "bg-white/[0.16] text-white" : "text-zinc-400 hover:text-white");
+  return (
+    <div className="flex min-w-0 items-center gap-1.5">
+      <div data-tour="views" className={seg}>
+        {VIEWS.map((v) => (
+          <button key={v.id} type="button" onClick={() => useStage.getState().setView(v.id)} title={`${t(v.title)} (V)`} className={btn(view === v.id)}>
+            {v.id === "3d" ? <Box /> : <Square />}
+            {t(v.label)}
+          </button>
+        ))}
+      </div>
+      {is3d && !consoleMode && (
+        <div className={seg}>
+          {CAMS.map((c) => (
+            <button key={c.id} type="button" onClick={() => useStage.getState().setCamSpot(c.id)} title={t(c.title)} className={btn(spot === c.id)}>
+              {c.icon}
+              <span className="hidden xl:inline">{t(c.label)}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {!consoleMode && <ViewMenu is3d={is3d} />}
+    </div>
+  );
+}
+
+export default function Viewport() {
+  const t = useT();
+  const view = useStage((s) => s.view);
+  const walk = useStage((s) => s.walk);
+  const walkEdit = useStage((s) => s.walkEdit);
   const [dragOver, setDragOver] = useState<"item" | "preset" | null>(null);
   const [gen, setGen] = useState(0);
   const [dropMsg, setDropMsg] = useState<string | null>(null);
@@ -328,11 +339,23 @@ export default function Viewport() {
     return () => clearTimeout(t);
   }, [dropMsg]);
   const [lost, setLost] = useState(false);
+  /** Lost several times in a row: the browser has probably blocked WebGL for the page. */
+  const [blocked, setBlocked] = useState(false);
+  const losses = useRef<number[]>([]);
   const is3d = view === "3d";
 
-  // lost GPU context: restart automatically after a short delay
+  // lost GPU context: restart automatically after a short delay, but only twice a minute.
+  // Chrome blocks WebGL for a page that keeps losing it, and endless restarts only make that worse.
   useEffect(() => {
     if (!lost) return;
+    const now = Date.now();
+    losses.current = [...losses.current.filter((x) => now - x < 60000), now];
+    if (losses.current.length > 2) {
+      setLost(false);
+      setBlocked(true);
+      if (useStage.getState().view === "3d") useStage.getState().setView("front");
+      return;
+    }
     const t = setTimeout(() => {
       setLost(false);
       setGen((g) => g + 1);
@@ -343,9 +366,10 @@ export default function Viewport() {
   return (
     <div
       data-tour="viewport"
-      className="relative h-full w-full overflow-hidden bg-[#070708]"
+      className="relative h-full w-full overflow-hidden bg-[#26282d]"
       onDragOver={(e) => {
-        const kind = e.dataTransfer.types.includes(STORE_DND_MIME) ? "item" : e.dataTransfer.types.includes(PRESET_DND_MIME) ? "preset" : null;
+        const ty = e.dataTransfer.types;
+        const kind = ty.includes(STORE_DND_MIME) || ty.includes(KIT_DND_MIME) ? "item" : ty.includes(PRESET_DND_MIME) ? "preset" : null;
         if (kind) {
           e.preventDefault();
           e.dataTransfer.dropEffect = "copy";
@@ -357,11 +381,17 @@ export default function Viewport() {
       }}
       onDrop={(e) => {
         setDragOver(null);
+        const kit = KIT_BY_ID[e.dataTransfer.getData(KIT_DND_MIME)];
+        if (kit) {
+          e.preventDefault();
+          placeKit(kit, e.clientX, e.clientY);
+          return;
+        }
         const preset = e.dataTransfer.getData(PRESET_DND_MIME);
         if (preset) {
           e.preventDefault();
           const target = rendererRef.current?.pickLight(e.clientX, e.clientY) ?? null;
-          setDropMsg(applyLightPreset(preset, target) ? null : "Drop the preset onto a light (or select lights first)");
+          setDropMsg(applyLightPreset(preset, target) ? null : t("Drop the preset onto a light (or select lights first)"));
           return;
         }
         const type = e.dataTransfer.getData(STORE_DND_MIME) as ItemType;
@@ -375,14 +405,18 @@ export default function Viewport() {
         {view === "plan" ? (
           <PlanView />
         ) : (
-          <RendererHost key={`${is3d ? "3d" : "2d"}-${gen}`} mount={is3d ? mount3D : mount2D} onLost={() => setLost(true)} />
+          <RendererHost key={`${is3d ? "3d" : "2d"}-${gen}`} label={is3d ? "Loading the 3D view…" : "Loading the stage…"} mount={is3d ? mount3D : mount2D} onLost={() => {
+              monitor.gpuLost();
+              setLost(true);
+            }}
+          />
         )}
       </ErrorBoundary>
       {lost && (
         <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-black/80 text-center backdrop-blur">
           <div className="h-8 w-8 animate-spin rounded-full border-2 border-brand-400 border-t-transparent" />
-          <div className="text-sm font-semibold text-white">The graphics context was lost</div>
-          <div className="text-xs text-zinc-400">The view restarts automatically…</div>
+          <div className="text-sm font-semibold text-white">{t("The graphics context was lost")}</div>
+          <div className="text-xs text-zinc-400">{t("The view restarts automatically…")}</div>
           <button
             type="button"
             onClick={() => {
@@ -391,15 +425,37 @@ export default function Viewport() {
             }}
             className="rounded-lg bg-brand-400 px-3 py-1.5 text-xs font-semibold text-zinc-950"
           >
-            Restart now
+            {t("Restart now")}
+          </button>
+        </div>
+      )}
+      {blocked && (
+        <div className="absolute inset-x-4 top-4 z-20 mx-auto max-w-lg rounded-xl border border-amber-400/40 bg-[#1b1c20]/95 p-4 text-[12.5px] leading-5 text-zinc-200 shadow-2xl">
+          <div className="mb-1 font-semibold text-amber-300">{t("The 3D graphics keep crashing")}</div>
+          <p>{t("The browser has probably blocked 3D for this page. Quit the browser completely (⌘Q) and open it again – a page refresh is not enough. Set the 3D quality to Low or Minimal before opening 3D again. Until then the 2D views work.")}</p>
+          <button
+            type="button"
+            onClick={() => {
+              setBlocked(false);
+              losses.current = [];
+            }}
+            className="mt-2 rounded-lg bg-brand-400 px-3 py-1 text-xs font-semibold text-zinc-950"
+          >
+            {t("OK")}
           </button>
         </div>
       )}
       {walk && <WalkHud />}
+      {walk && walkEdit && (
+        <div className="absolute right-3 top-3 z-20 max-h-[calc(100%-5rem)] w-[min(340px,calc(100%-1.5rem))] overflow-y-auto rounded-2xl border border-white/10 bg-[#1b1c20]/95 shadow-2xl backdrop-blur">
+          <Inspector />
+        </div>
+      )}
+      {walk && <SelectionInfo />}
       {dragOver && (
         <div className="pointer-events-none absolute inset-2 flex items-center justify-center rounded-xl border-2 border-dashed border-brand-400/60 bg-brand-400/5">
           <span className="rounded-lg bg-black/60 px-3 py-1.5 text-xs font-semibold text-brand-200">
-            {dragOver === "preset" ? "Drop onto a light · a selected light applies to the whole selection" : "Drop to place on stage"}
+            {t(dragOver === "preset" ? "Drop onto a light · a selected light applies to the whole selection" : "Drop to place on stage")}
           </span>
         </div>
       )}

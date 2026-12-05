@@ -52,10 +52,12 @@ export function hitRect(r: ViewRect, px: number, py: number, pad = 0) {
 export function drawOrder(objects: StageObject[], view: View2D): StageObject[] {
   const idx = new Map(objects.map((o, i) => [o.id, i]));
   const sorted = [...objects];
+  // a roof is a frame around everything: always drawn first, under the gear
+  const back = (o: StageObject) => (o.type === "roof" ? 0 : 1);
   if (view === "front") {
-    sorted.sort((a, b) => a.y - b.y || idx.get(a.id)! - idx.get(b.id)!);
+    sorted.sort((a, b) => back(a) - back(b) || a.y - b.y || idx.get(a.id)! - idx.get(b.id)!);
   } else {
-    sorted.sort((a, b) => a.z + a.h - (b.z + b.h) || idx.get(a.id)! - idx.get(b.id)!);
+    sorted.sort((a, b) => back(a) - back(b) || a.z + a.h - (b.z + b.h) || idx.get(a.id)! - idx.get(b.id)!);
   }
   return sorted;
 }

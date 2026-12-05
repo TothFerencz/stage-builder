@@ -4,11 +4,12 @@ import { engine } from "@/lib/engine";
 import type { LiveLight } from "@/lib/fx";
 import { beamDir, clamp, CM, DEG, drawOrder, fromLocal, screenToWorld, snapTo, viewRect, worldToScreen } from "@/lib/geometry";
 import { monitor } from "@/lib/monitor";
+import { beamStop } from "@/lib/occlusion";
 import { archPoints, bandOf } from "@/lib/shapes";
 import type { ItemType, StageObject, View2D } from "@/lib/types";
 import { dropPlacement, settleFront } from "@/lib/placement";
 import { canMove, DEFAULT_CAMS, useStage } from "@/store/useStage";
-import { drawCrowd, drawGrid } from "./background";
+import { drawGrid } from "./background";
 import { drawBody, drawHead, headInfo } from "./draw";
 import { HANDLE, AIM_R, handles, round, screenRect } from "./handles";
 import { Interaction2D, type Interaction2DHost } from "./Interaction2D";
@@ -53,7 +54,6 @@ export class StageRenderer implements ViewRenderer, Interaction2DHost {
   private objLayer = new Container();
   private beamLayer = new Container();
   private glowLayer = new Container();
-  private crowd = new Graphics();
   private haze!: TilingSprite;
   private overlay = new Graphics();
   private particles!: ParticleLayer;
@@ -65,7 +65,6 @@ export class StageRenderer implements ViewRenderer, Interaction2DHost {
   private alive = new Set<string>();
   private litNodes = new Set<Node>();
   private lit: { o: StageObject; n: Node; live: LiveLight }[] = [];
-  private crowdDrawn = false;
   /** Cache keys: redraw static-ish layers only when their inputs change. */
   private gridKey = "";
   private overlayKey = "";
@@ -91,7 +90,7 @@ export class StageRenderer implements ViewRenderer, Interaction2DHost {
       resizeTo: this.host,
       // MSAA multiplies the framebuffer size; on high-DPI screens the extra pixels already smooth edges
       antialias: dpr < 1.5,
-      background: "#06060b",
+      background: "#26282d",
       resolution: Math.min(dpr, monitor.profile.pixelRatio),
       autoDensity: true,
     });
@@ -116,8 +115,9 @@ export class StageRenderer implements ViewRenderer, Interaction2DHost {
     this.objLayer.sortableChildren = true;
     this.particles = new ParticleLayer(this.glowTex);
 
-    this.world.addChild(this.grid, this.objLayer, this.particles.normal, this.beamLayer, this.glowLayer, this.particles.additive, this.crowd);
-    this.app.stage.addChild(this.sky, this.world, this.haze, this.overlay);
+    this.world.addChild(this.grid, this.particles.back, this.objLayer, this.particles.normal, this.beamLayer, this.glowLayer, this.particles.additive);
+    // haze sits behind the stage: it shows in the air around the gear, never over the LED walls
+    this.app.stage.addChild(this.sky, this.haze, this.world, this.overlay);
 
     this.input.bind();
     // the host size may also change through layout (e.g. console mode), not only on window resize
@@ -193,7 +193,10 @@ export class StageRenderer implements ViewRenderer, Interaction2DHost {
     engine.tick(now);
     this.frameNo++;
     const prof = monitor.profile;
-    if (this.app.ticker.maxFPS !== monitor.fpsCap) this.app.ticker.maxFPS = monitor.fpsCap;
+    // a little headroom over the cap: Pixi compares whole milliseconds, so an exact 60 would
+    // skip every other frame of a 60 Hz display
+    const maxFps = Math.round(monitor.fpsCap * 1.07);
+    if (this.app.ticker.maxFPS !== maxFps) this.app.ticker.maxFPS = maxFps;
     const res = Math.min(window.devicePixelRatio || 1, prof.pixelRatio);
     if (res !== this.res) {
       this.res = res;
@@ -217,11 +220,6 @@ export class StageRenderer implements ViewRenderer, Interaction2DHost {
     this.updateGrid(view, cam.x, cam.y, cam.zoom, W, H, this.audienceLine(s.objects));
     this.syncNodes(s.objects, view);
     this.particles.draw(engine.particles.list, view, now);
-    this.crowd.visible = s.showCrowd && view === "front";
-    if (this.crowd.visible && !this.crowdDrawn) {
-      drawCrowd(this.crowd);
-      this.crowdDrawn = true;
-    }
 
     // haze
     const hazeA = !prof.haze2d ? 0 : view === "front" ? fx.haze * 0.55 : fx.haze * 0.25;
@@ -267,9 +265,16 @@ export class StageRenderer implements ViewRenderer, Interaction2DHost {
       o.objects = objects;
       o.view = view;
       o.list = drawOrder(objects, view);
+      // front edge of the decks: gear well in front of it (FOH desks, distros) is in the crowd
+      let front = -Infinity;
+      for (const x of objects) if (x.type === "stage") front = Math.max(front, x.y + x.d / 2);
+      this.crowdFrom = Number.isFinite(front) ? front + 2 : Infinity;
     }
     return o.list;
   }
+
+  /** Objects whose back edge lies past this depth stand in the audience (see syncNodes). */
+  private crowdFrom = Infinity;
 
   private node(id: string): Node {
     let n = this.nodes.get(id);
@@ -316,6 +321,8 @@ export class StageRenderer implements ViewRenderer, Interaction2DHost {
       n.root.position.set(r.cx * CM, r.cy * CM);
       n.root.rotation = r.rot;
       n.root.zIndex = i;
+      // in the front view, gear out in the audience would hide the deck: draw it see-through
+      n.root.alpha = view === "front" && o.y - o.d / 2 > this.crowdFrom ? 0.28 : 1;
 
       const live = engine.live.get(o.id);
       if (o.light && live) {
@@ -344,8 +351,8 @@ export class StageRenderer implements ViewRenderer, Interaction2DHost {
   private applyWorkLight(on: boolean) {
     if (on === this.workOn) return;
     this.workOn = on;
-    this.app.renderer.background.color = on ? 0x1c1c1f : 0x06060b;
-    this.sky.alpha = on ? 0.3 : 1;
+    this.app.renderer.background.color = on ? 0x2e3036 : 0x1e2024;
+    this.sky.alpha = on ? 0.35 : 0.8;
     if (on && !this.workFilter) {
       this.workFilter = new ColorMatrixFilter();
       // brighten and lift the blacks, so near-black gear (subs, decks, cases) stays readable
@@ -436,6 +443,7 @@ export class StageRenderer implements ViewRenderer, Interaction2DHost {
   private updateBeams(items: { o: StageObject; n: Node; live: LiveLight }[], view: View2D) {
     const fx = useStage.getState().fx;
     const hazeK = 0.1 + 0.9 * fx.haze;
+    const objects = useStage.getState().objects;
 
     for (const { o, n, live } of items) {
       let bi = 0;
@@ -469,7 +477,14 @@ export class StageRenderer implements ViewRenderer, Interaction2DHost {
 
         // emission height above the floor
         const lensZ = view === "front" ? -oy : o.z + o.h / 2;
-        const tHit = d.z < -0.02 ? clamp(lensZ / -d.z, 0, MAX_THROW) : MAX_THROW * 0.45;
+        const tFloor = d.z < -0.02 ? clamp(lensZ / -d.z, 0, MAX_THROW) : MAX_THROW * 0.45;
+        // solid gear (roof, speakers, LED walls, decks) stops the beam
+        const len3 = Math.hypot(d.x, d.y, d.z) || 1;
+        const bx = ox;
+        const by = view === "front" ? o.y : oy;
+        const stop = beamStop(objects, bx, by, lensZ, d.x / len3, d.y / len3, d.z / len3, tFloor * len3, o.id) / len3;
+        const blocked = stop < tFloor - 0.01;
+        const tHit = blocked ? stop : tFloor;
         const L = Math.max(0.05, tHit * proj);
         const width = Math.max(0.05, 2 * tHit * tanHalf * 1.35);
 
@@ -495,7 +510,7 @@ export class StageRenderer implements ViewRenderer, Interaction2DHost {
         beam.alpha = clamp(k * hazeK * kindK * narrowK * pixK * (view === "top" ? 0.45 : 1), 0, 1);
 
         // pool of light on the floor (front view only: in the top view it would sit as a round blob around the fixture)
-        if (view === "front" && d.z < -0.02 && tHit < MAX_THROW) {
+        if (view === "front" && !blocked && d.z < -0.02 && tHit < MAX_THROW) {
           const fs = this.sprite(n.glows, gi++, this.glowLayer, 0.5);
           const spot = Math.max(0.3, 2 * tHit * tanHalf) * 1.6;
           fs.position.set((ox + dx * tHit) * CM, (oy + dy * tHit) * CM);
@@ -624,6 +639,14 @@ export class StageRenderer implements ViewRenderer, Interaction2DHost {
   }
 
   /** Places a new item in the middle of the view. */
+  floorPoint(clientX?: number, clientY?: number) {
+    const rect = this.app.canvas.getBoundingClientRect();
+    const p = this.input.local({ clientX: clientX ?? rect.left + rect.width / 2, clientY: clientY ?? rect.top + rect.height / 2 });
+    const w = this.toWorld(p.x, p.y);
+    const snap = (v: number) => (useStage.getState().snap ? snapTo(v, 0.25) : round(v));
+    return { x: snap(w.x), y: this.view === "front" ? 0 : snap(w.y) };
+  }
+
   addAtCenter(type: ItemType) {
     const rect = this.app.canvas.getBoundingClientRect();
     this.dropItem(type, rect.left + rect.width / 2, rect.top + rect.height / 2);
@@ -641,15 +664,23 @@ export class StageRenderer implements ViewRenderer, Interaction2DHost {
       y1 = -Infinity;
     for (const o of s.objects) {
       const r = viewRect(o, this.view);
-      const ext = Math.hypot(r.w, r.h) / 2;
-      x0 = Math.min(x0, r.cx - ext);
-      x1 = Math.max(x1, r.cx + ext);
-      y0 = Math.min(y0, r.cy - ext);
-      y1 = Math.max(y1, r.cy + ext);
+      // half extents of the rotated rectangle's bounding box
+      const c = Math.abs(Math.cos(r.rot)),
+        sn = Math.abs(Math.sin(r.rot));
+      const ex = (r.w * c + r.h * sn) / 2,
+        ey = (r.w * sn + r.h * c) / 2;
+      x0 = Math.min(x0, r.cx - ex);
+      x1 = Math.max(x1, r.cx + ex);
+      y0 = Math.min(y0, r.cy - ey);
+      y1 = Math.max(y1, r.cy + ey);
     }
-    if (this.view === "front") y1 = Math.max(y1, 1);
+    // front view: keep a strip of floor under the deck
+    if (this.view === "front") y1 = Math.max(y1, 0.6);
     const { W, H } = this.size;
-    const zoom = clamp(Math.min(W / ((x1 - x0 + 2) * CM), H / ((y1 - y0 + 2) * CM)), 0.04, 4);
+    // ~8% margin on each side, at least 0.5 m
+    const mx = Math.max(1, (x1 - x0) * 0.16),
+      my = Math.max(1, (y1 - y0) * 0.16);
+    const zoom = clamp(Math.min(W / ((x1 - x0 + mx) * CM), H / ((y1 - y0 + my) * CM)), 0.04, 4);
     s.setCamera(this.view, { zoom, x: (x0 + x1) / 2, y: (y0 + y1) / 2 });
   }
 }

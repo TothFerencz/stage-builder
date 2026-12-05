@@ -14,6 +14,8 @@ const TRIM_AFTER_MS = 4000;
 export class ParticleLayer {
   readonly normal = new Container();
   readonly additive = new Container();
+  /** Fog machine haze: drawn behind the gear so it never veils the LED walls. */
+  readonly back = new Container();
   private pool: Sprite[] = [];
   private oversizedSince = 0;
 
@@ -32,8 +34,9 @@ export class ParticleLayer {
         sp.anchor.set(0.5);
         this.pool[i] = sp;
       }
-      const square = p.kind === "confetti" || p.kind === "spark";
-      const layer = look.additive ? this.additive : this.normal;
+      const streak = p.kind === "spark" || p.kind === "waterfall" || p.kind === "pyro";
+      const square = p.kind === "confetti" || p.kind === "streamer" || streak;
+      const layer = p.kind === "fog" ? this.back : look.additive ? this.additive : this.normal;
       if (sp.parent !== layer) layer.addChild(sp);
       sp.texture = square ? Texture.WHITE : this.glowTex;
       sp.visible = true;
@@ -42,7 +45,11 @@ export class ParticleLayer {
         sp.width = look.size * CM;
         sp.height = look.size * CM * Math.abs(Math.cos(p.rot)) * 0.7 + 1;
         sp.rotation = p.rot * 0.3;
-      } else if (p.kind === "spark") {
+      } else if (p.kind === "streamer") {
+        sp.width = 0.05 * CM + 1;
+        sp.height = look.size * CM * (0.5 + 0.5 * Math.abs(Math.cos(p.rot)));
+        sp.rotation = Math.sin(p.rot) * 0.8;
+      } else if (streak) {
         const v = Math.hypot(p.vx, view === "front" ? p.vz : p.vy);
         sp.width = look.size * CM;
         sp.height = look.size * CM + v * 3;

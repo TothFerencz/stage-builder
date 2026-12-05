@@ -341,17 +341,26 @@ export function computeLights(
 
     if (targeted) {
       const u = n > 1 ? i / (n - 1) : 0.5;
+      // the effect layer sits on top of the base look; its fader blends it in (0 = base only)
+      const size = fx.fxSize ?? 1;
+      const baseColor = color;
+      let k = 1;
       if (fx.rainbow && !L.layers?.color) color = hsl(t * 0.12 + i / Math.max(n, 1), 1, 0.55);
-      if (fx.chase && n > 1 && !L.layers?.dim) intensity *= chaseK(clock.chase, i, n);
-      if (fx.dimmerFx && fx.dimmerFx !== "none" && !L.layers?.dim) intensity *= dimmerK(fx.dimmerFx, i, n, u, t, B, clock.real);
+      if (fx.chase && n > 1 && !L.layers?.dim) k *= chaseK(clock.chase, i, n);
+      if (fx.dimmerFx && fx.dimmerFx !== "none" && !L.layers?.dim) k *= dimmerK(fx.dimmerFx, i, n, u, t, B, clock.real);
       if (fx.colorFx && fx.colorFx !== "none" && !L.layers?.color) {
         color = colorFx(fx.colorFx, color, i, u, t, B, colA, colB, fxOut);
-        intensity *= fxOut.k;
+        k *= fxOut.k;
       }
+      if (size < 1) {
+        color = mixColor(baseColor, color, size);
+        k = 1 + (k - 1) * size;
+      }
+      intensity *= k;
       if (fx.strobe && !strobeOn) intensity = 0;
       intensity *= audioK;
       if (L.kind === "moving" && fx.movement !== "none" && !L.layers?.move) {
-        moveFx(fx.movement, i, u, t, B, 1, fxOut);
+        moveFx(fx.movement, i, u, t, B, size, fxOut);
         pan += fxOut.pan;
         tilt += fxOut.tilt;
       }
@@ -454,12 +463,16 @@ export function ledCell(
       const k = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * 3)) * (0.6 + audioLevel);
       return scaleColor(base, k);
     }
-    case "checker":
-      return (col + row + Math.floor(t * 2)) % 2 ? base : scaleColor(base, 0.15);
+    case "checker": {
+      // the squares swap with a soft crossfade: a hard swap of half the wall read as flicker
+      const ph = Math.PI * (t * 1.2 + ((col + row) % 2));
+      return scaleColor(base, 0.15 + 0.85 * (0.5 + 0.5 * Math.cos(ph)));
+    }
     case "wave": {
+      // soft diagonal swell in the chosen colour, a lighter crest riding on it
       const v = Math.sin(col / cols * 6 + t * 2) * 0.5 + Math.sin(row / rows * 4 - t * 1.4) * 0.5;
-      const hue = 0.62 + v * 0.12 + t * 0.02;
-      return hsl(hue, 0.9, 0.3 + 0.25 * (v * 0.5 + 0.5) + audioLevel * 0.2);
+      const k = 0.5 + 0.5 * v;
+      return mixColor(scaleColor(base, 0.12 + 0.75 * k + audioLevel * 0.2), 0xffffff, Math.max(0, k - 0.82) * 2.2);
     }
     case "plasma": {
       const x = col / cols;
@@ -471,13 +484,17 @@ export function ledCell(
       const dx = col / cols - 0.5;
       const dy = ((row / rows - 0.5) * rows) / cols;
       const d = Math.sqrt(dx * dx + dy * dy);
-      const v = Math.sin(d * 34 - t * 7);
-      return v > 0.2 ? scaleColor(base, 0.5 + 0.5 * v + audioLevel * 0.3) : 0x050507;
+      const v = 0.5 + 0.5 * Math.sin(d * 34 - t * 7);
+      // rings fade towards the edge: depth
+      return scaleColor(base, 0.04 + v * v * (1.1 - d) + audioLevel * 0.2);
     }
     case "scan": {
+      // a bright bar with a fading trail behind it
       const p = (t * 0.6) % 1;
-      const k = Math.max(0, 1 - Math.abs(col / cols - p) * 7);
-      return k > 0 ? scaleColor(base, k) : 0x050507;
+      const x = col / cols;
+      const behind = (p - x + 1) % 1;
+      const k = Math.max(Math.max(0, 1 - Math.abs(x - p) * 14), behind < 0.35 ? (1 - behind / 0.35) * 0.45 : 0);
+      return k > 0.01 ? mixColor(scaleColor(base, k), 0xffffff, Math.max(0, k - 0.85) * 3) : 0x050507;
     }
     case "bars": {
       const h = 0.15 + 0.85 * Math.abs(Math.sin(t * 2.4 + hash2(col, 5) * 6)) * (0.55 + audioLevel * 0.6);
@@ -486,8 +503,14 @@ export function ledCell(
     }
     case "beat":
       return scaleColor(base, 0.06 + 0.94 * Math.exp(-beatFrac * 4));
-    case "stars":
-      return hash2(col * 131 + row, Math.floor(t * 4)) > 0.93 ? 0xffffff : scaleColor(base, 0.08);
+    case "stars": {
+      // each star twinkles smoothly at its own pace over a dim gradient sky
+      const h = hash2(col * 131 + row, 7);
+      const sky = scaleColor(base, 0.05 + 0.12 * (row / rows));
+      if (h < 0.9) return sky;
+      const tw = Math.max(0, Math.sin(t * (1.5 + h * 6) + h * 40));
+      return mixColor(sky, 0xffffff, tw * tw);
+    }
   }
   return base;
 }

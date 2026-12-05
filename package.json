@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "clean": "rm -rf .next out tsconfig.tsbuildinfo"
+    "clean": "rm -rf .next out tsconfig.tsbuildinfo",
+    "postinstall": "node scripts/trim-modules.mjs"
   },
   "dependencies": {
     "lucide-react": "^1.87.0",

@@ -5,6 +5,8 @@ import type { ItemType } from "@/lib/types";
 export interface ViewRenderer {
   dropItem(type: ItemType, clientX: number, clientY: number): void;
   addAtCenter(type: ItemType): void;
+  /** Floor point (m, top-view x / depth) under a screen point; the view center when omitted. */
+  floorPoint(clientX?: number, clientY?: number): { x: number; y: number };
   fitAll(): void;
   /** Light fixture nearest to a screen point (within reach), for preset drops. */
   pickLight(clientX: number, clientY: number): string | null;

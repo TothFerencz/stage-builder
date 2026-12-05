@@ -1,6 +1,7 @@
+import { tr } from "../i18n";
 import type { ProjectFile } from "@/lib/types";
 import { DEFAULT_FX } from "@/store/useStage";
-import { buildPreset, PRESETS, type Preset } from ".";
+import { type Act, buildPreset, PRESETS, type Preset } from ".";
 
 // User edits of the built-in presets, keyed by preset id. The built-in definition
 // stays untouched; an override simply replaces it until it is reset.
@@ -31,18 +32,21 @@ export function findPreset(id: string | null | undefined): Preset | undefined {
 }
 
 /** The project a preset opens as: the user's saved version if any, else the built-in one. */
-export function resolvePreset(p: Preset): ProjectFile {
+export function resolvePreset(p: Preset, act: Act = p.act): ProjectFile {
   const saved = listPresetOverrides()[p.id];
-  if (saved && Array.isArray(saved.objects)) return { ...saved, fx: { ...DEFAULT_FX, ...saved.fx }, presetId: p.id };
-  const r = buildPreset(p);
+  const own = act.kind === p.act.kind && act.size === p.act.size;
+  if (own && saved && Array.isArray(saved.objects)) return { ...saved, fx: { ...DEFAULT_FX, ...saved.fx }, presetId: p.id, genre: saved.genre ?? p.genre };
+  const r = buildPreset(p, act);
   return {
     app: "stage-builder",
     version: 2,
-    name: p.name,
+    name: tr(p.name),
     objects: r.objects,
     fx: { ...DEFAULT_FX, ...r.fx },
     cues: r.cues,
     bpm: r.bpm ?? 120,
+    cables: r.cables ?? [],
     presetId: p.id,
+    genre: p.genre,
   };
 }

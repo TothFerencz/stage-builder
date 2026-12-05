@@ -1,13 +1,14 @@
 "use client";
 
-import { ArrowDown, ArrowUp, Clapperboard, Keyboard, ListOrdered, ListPlus, Play, Plus, RotateCcw, Trash2, X } from "lucide-react";
+import { askConfirm } from "@/lib/confirm";
+import { tr } from "@/lib/i18n";
+import { ArrowDown, ArrowUp, Keyboard, ListOrdered, ListPlus, Play, RotateCcw, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { freeCueKey } from "@/lib/constants";
 import { captureCue, cueSequence, cueSequencePos, keyLabel, playCueAt, recallCue } from "@/lib/cues";
 import type { Cue } from "@/lib/types";
 import { useStage } from "@/store/useStage";
 import { Select } from "../Select";
-import { Btn, cx, Empty, Kbd, NumField, Section, Toggle } from "../ui";
+import { Btn, cx, NumField, Section, Toggle } from "../ui";
 
 /** Global shortcuts are paused while a key is being assigned. */
 export const keyCapture = { active: false };
@@ -77,12 +78,18 @@ function KeyButton({ cue }: { cue: Cue }) {
   );
 }
 
-function CueCard({ cue, index }: { cue: Cue; index: number }) {
+export function CueCard({ cue, index }: { cue: Cue; index: number }) {
   const updateCue = useStage((s) => s.updateCue);
   const setCues = useStage((s) => s.setCues);
   const active = useStage((s) => s.activeCue === cue.id);
-  const objects = useStage((s) => s.objects);
-  const sfx = objects.filter((o) => o.sfx && o.sfx.kind !== "fog");
+  // a stable string: the card does not re-render on every light change
+  const sfxList = useStage((s) =>
+    s.objects
+      .filter((o) => o.sfx && o.sfx.kind !== "fog")
+      .map((o) => `${o.id}\t${o.name}`)
+      .join("\n"),
+  );
+  const sfx = sfxList ? sfxList.split("\n").map((l) => ({ id: l.split("\t")[0], name: l.split("\t")[1] })) : [];
   const [open, setOpen] = useState(false);
 
   return (
@@ -110,7 +117,7 @@ function CueCard({ cue, index }: { cue: Cue; index: number }) {
             className="w-full bg-transparent text-[13px] font-semibold text-zinc-100 outline-none"
           />
           <button type="button" onClick={() => setOpen((v) => !v)} className="text-[10.5px] text-zinc-500 hover:text-zinc-300">
-            #{index + 1} · fade {cue.fade}s{cue.fx ? " · effects" : ""}
+            #{index + 1} · fade {cue.fade}s · {cue.hold ? `run ${cue.hold}s` : "manual run"}{cue.fx ? " · effects" : ""}
             {cue.fire.length ? ` · ${cue.fire.length} SFX` : ""} · {open ? "close" : "edit"}
           </button>
         </div>
@@ -120,6 +127,7 @@ function CueCard({ cue, index }: { cue: Cue; index: number }) {
         <div className="space-y-2.5 border-t border-white/[0.06] p-2.5">
           <div className="flex gap-1.5">
             <NumField label="FADE s" value={cue.fade} min={0} max={30} step={0.1} onChange={(fade) => updateCue(cue.id, { fade })} className="flex-1" />
+            <NumField label="RUN s" value={cue.hold ?? 0} min={0} max={600} step={1} onChange={(hold) => updateCue(cue.id, { hold })} className="flex-1" />
             <label className="relative h-7 w-9 overflow-hidden rounded-lg ring-1 ring-white/15" style={{ background: cue.color }} title="Color">
               <input
                 type="color"
@@ -189,7 +197,14 @@ function CueCard({ cue, index }: { cue: Cue; index: number }) {
               <RotateCcw />
               Update now
             </Btn>
-            <Btn variant="danger" onClick={() => setCues(useStage.getState().cues.filter((c) => c.id !== cue.id))}>
+            <Btn
+              variant="danger"
+              title="Delete"
+              onClick={async () => {
+                const yes = await askConfirm({ title: tr("Delete the cue “{name}”?", { name: cue.name }), ok: tr("Delete"), danger: true });
+                if (yes) setCues(useStage.getState().cues.filter((c) => c.id !== cue.id));
+              }}
+            >
               <Trash2 />
             </Btn>
           </div>
@@ -200,7 +215,7 @@ function CueCard({ cue, index }: { cue: Cue; index: number }) {
 }
 
 /** GO order of the cue list: the same cue can appear several times. */
-function CueListEditor() {
+export function CueListEditor() {
   const cues = useStage((s) => s.cues);
   const cueList = useStage((s) => s.cueList);
   const cuePos = useStage((s) => s.cuePos);
@@ -218,8 +233,9 @@ function CueListEditor() {
 
   return (
     <Section
-      title="Cue list · GO order"
+      title="GO order"
       icon={<ListOrdered />}
+      defaultOpen={false}
       right={
         cueList && (
           <Btn size="sm" variant="ghost" onClick={() => setCueList(null)} title="Back to the order of the stored cues, one of each">
@@ -269,48 +285,3 @@ function CueListEditor() {
   );
 }
 
-export default function CuePanel() {
-  const cues = useStage((s) => s.cues);
-  const setCues = useStage((s) => s.setCues);
-  const [withFx, setWithFx] = useState(true);
-
-  const record = () => {
-    const s = useStage.getState();
-    setCues([
-      ...s.cues,
-      captureCue(s.objects, {
-        includeFx: withFx,
-        key: freeCueKey(s.cues.map((c) => c.key)),
-      }),
-    ]);
-  };
-
-  return (
-    <div className="pb-4">
-      <Section title="Record a cue" icon={<Clapperboard />}>
-        <p className="text-[11.5px] leading-5 text-zinc-500">
-          Set up lights and effects, then store them as a cue. Assign it to any key – pressing the key fades the cue in.
-        </p>
-        <Toggle on={withFx} onChange={setWithFx} label="Include effects (strobe, chase, movement)" />
-        <Btn variant="primary" className="w-full py-2" onClick={record}>
-          <Plus />
-          Store current state
-        </Btn>
-      </Section>
-      {cues.length === 0 ? (
-        <Empty icon={<Keyboard />} title="No cues yet">
-          Store a cue, then click its key button and press a key (e.g. <Kbd>1</Kbd>, <Kbd>Q</Kbd>, <Kbd>F1</Kbd>).
-        </Empty>
-      ) : (
-        <>
-          <div className="space-y-1.5 px-2">
-            {cues.map((c, i) => (
-              <CueCard key={c.id} cue={c} index={i} />
-            ))}
-          </div>
-          <CueListEditor />
-        </>
-      )}
-    </div>
-  );
-}

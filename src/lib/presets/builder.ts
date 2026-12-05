@@ -1,6 +1,5 @@
 import { createObject } from "../catalog";
-import type { Cue, Effects, ItemType, LedProps, LightProps, SfxProps, StageObject } from "../types";
-import type { ShowStyle } from "./showCues";
+import type { Cable, Cue, Effects, ItemType, LedProps, LightProps, SfxProps, StageObject } from "../types";
 
 /** Partial object where the nested light/sfx/led props may also be partial. */
 export type Patch = Partial<Omit<StageObject, "light" | "sfx" | "led">> & {
@@ -15,27 +14,14 @@ export interface PresetResult {
   cues: Cue[];
   /** Tempo of the preset (default 120). */
   bpm?: number;
+  /** Cable plan (built presets come fully wired). */
+  cables?: Cable[];
 }
 
 /** What a venue file builds: the rig. Cues are generated from it (see showCues). */
-export type Venue = Omit<PresetResult, "cues">;
+export type Venue = Omit<PresetResult, "cues" | "cables">;
 
-export type PresetCategory = "festival" | "concert" | "club" | "theatre" | "event";
-
-export interface Preset {
-  id: string;
-  name: string;
-  tagline: string;
-  description: string;
-  category: PresetCategory;
-  /** Main light colors of the rig: drawn as beams on the preset card. */
-  colors: string[];
-  /** Short credit line for presets modelled on a well-known stage style. */
-  inspiredBy?: string;
-  /** Cue style: beat-driven show (default) or scene states for theatre, gala and talks. */
-  show?: ShowStyle;
-  build: () => Venue;
-}
+export type PresetCategory = "small" | "medium" | "large" | "festival" | "mainstage" | "village";
 
 const RAD_TO_DEG = 180 / Math.PI;
 
@@ -107,8 +93,4 @@ export function laserRow(
 }
 
 
-/** Keys for preset cues, in order. Letters skip the editor shortcuts (A B C F L N P R S T V). */
-export const CUE_KEYS = [
-  ..."1234567890".split("").map((d) => `Digit${d}`),
-  ..."QWEYUIOGHJKM".split("").map((k) => `Key${k}`),
-];
+export { CUE_KEYS } from "../constants";

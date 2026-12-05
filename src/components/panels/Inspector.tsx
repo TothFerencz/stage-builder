@@ -3,6 +3,7 @@
 import { ArrowDown, ArrowUp, Cable, Copy, Layers, Lock, LockOpen, MousePointerClick, Play, Trash2, X } from "lucide-react";
 import { CATALOG_BY_TYPE } from "@/lib/catalog";
 import { footprint } from "@/lib/dmx";
+import { useT } from "@/lib/i18n";
 import { engine } from "@/lib/engine";
 import { GROUPS, LED_MODES, SFX_GROUPS } from "@/lib/constants";
 import { musicalRate, rateLabel } from "@/lib/fx";
@@ -151,12 +152,12 @@ function Single({ o }: { o: StageObject }) {
         </div>
         <div className="text-[10.5px] text-zinc-600">X sideways · Y depth (+ towards the audience) · Z height · sizes in meters</div>
         <Slider
-          label={view === "top" ? "Rotation (top view)" : "Rotation (front view)"}
-          value={view === "top" ? o.yaw : o.rot}
+          label={view === "front" ? "Rotation (front view)" : "Rotation (top view)"}
+          value={(view === "front" ? o.rot : o.yaw) ?? 0}
           min={-180}
           max={180}
           unit="°"
-          onChange={(v) => up(view === "top" ? { yaw: v } : { rot: v }, "rot")}
+          onChange={(v) => up(view === "front" ? { rot: v } : { yaw: v }, "rot")}
         />
         </fieldset>
         <label className="flex items-center justify-between text-[11.5px] text-zinc-400">
@@ -222,13 +223,17 @@ function Single({ o }: { o: StageObject }) {
 }
 
 export default function Inspector() {
+  const t = useT();
   const objects = useStage((s) => s.objects);
   const selected = useStage((s) => s.selected);
   const layoutLocked = useStage((s) => s.layoutLocked);
+  const buildMode = useStage((s) => s.buildMode);
   const { deleteSelected, duplicateSelected, bringToFront, sendToBack, lockSelected } = useStage.getState();
   const sel = objects.filter((o) => selected.includes(o.id));
   const allLocked = sel.length > 0 && sel.every((o) => o.locked);
   const lights = sel.filter((o) => o.light);
+  const cueTargets = sel.filter((o) => o.light || o.led);
+  const allCueLocked = cueTargets.length > 0 && cueTargets.every((o) => o.cueLocked);
   const sfx = sel.filter((o) => o.sfx);
 
   if (!sel.length) {
@@ -242,6 +247,23 @@ export default function Inspector() {
 
   return (
     <div className="pb-4">
+      {!buildMode && (
+        <div className="mx-2 mt-2 flex items-center gap-2 rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 py-1.5 text-[11px] text-zinc-300">
+          <Lock className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+          {t("Moving, adding and deleting gear works in the Build mode only. Lights can be set here.")}
+        </div>
+      )}
+      {cueTargets.length > 0 && (
+        <Section title={cueTargets.length === 1 ? "Cue playback" : `Cue playback · ${cueTargets.length} items`} icon={<Lock />} defaultOpen={false}>
+          <Toggle
+            on={allCueLocked}
+            onChange={(locked) => useStage.getState().updateObjects(cueTargets.map((o) => o.id), { cueLocked: locked || undefined })}
+            label="Lock from cues"
+          />
+          <p className="text-[11px] leading-4 text-zinc-500">Locked lights and LED screens keep their current settings when a cue plays.</p>
+        </Section>
+      )}
+      {buildMode && (
       <div className="mx-2 mt-2 flex gap-1">
         <Btn onClick={duplicateSelected} title="Duplicate (⌘D)" className="flex-1">
           <Copy />
@@ -260,7 +282,8 @@ export default function Inspector() {
           <Trash2 />
         </Btn>
       </div>
-      {(layoutLocked || allLocked) && (
+      )}
+      {buildMode && (layoutLocked || allLocked) && (
         <div className="mx-2 mt-2 flex items-center gap-2 rounded-lg border border-brand-400/25 bg-brand-400/[0.07] px-2.5 py-1.5 text-[11px] text-brand-200">
           <Lock className="h-3.5 w-3.5 shrink-0" />
           {layoutLocked ? "The layout is locked (L) – light and LED settings stay editable." : "Locked in place – unlock to move or resize."}

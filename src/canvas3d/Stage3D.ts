@@ -12,16 +12,12 @@ import { engine } from "@/lib/engine";
 import { hexToNum, ledCell, scaleColor } from "@/lib/fx";
 import { beamDir, clamp, snapTo } from "@/lib/geometry";
 import { monitor } from "@/lib/monitor";
+import { beamStop } from "@/lib/occlusion";
 import { particleLook } from "@/lib/particles";
-import { dropPlacement, type Guide, settlePatches, snapMove, supportTop } from "@/lib/placement";
-import { resolveScene } from "@/lib/scene";
+import { dropPlacement, freeSpot, type Guide, settlePatches, snapMove, solidMove, supportTop, withAttached } from "@/lib/placement";
 import type { CamSpot, ItemType, StageObject } from "@/lib/types";
-import { canMove, useStage } from "@/store/useStage";
-import { Cables3D } from "./Cables3D";
-import { Crowd3D, type CrowdSpot } from "./Crowd3D";
-import { type CamLimits, Environment, type RigBounds } from "./Environment";
-import { type Control, FohConsole } from "./FohConsole";
-import { FEATURES } from "@/lib/features";
+import { canMove, canPick, useStage } from "@/store/useStage";
+import { type CamLimits, ENV_CLEAR, Environment, type RigBounds } from "./Environment";
 import { ModelBuilder, type Node3D } from "./ModelBuilder";
 import { PointCloud } from "./PointCloud";
 import { type Spawn, WalkControls, type WalkKey } from "./WalkControls";
@@ -40,6 +36,9 @@ interface SpotCandidate {
   color: number;
   k: number;
   beam: number;
+  /** Stable ranking (fixture, not its effect-modulated level): keeps the spot pool from hopping. */
+  rank: number;
+  id: string;
 }
 
 /** three.js renderer for the 3D view. */
@@ -47,7 +46,7 @@ export class Stage3D implements ViewRenderer {
   private host: HTMLElement;
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
-  private camera = new THREE.PerspectiveCamera(48, 1, 0.1, 600);
+  private camera = new THREE.PerspectiveCamera(48, 1, 0.25, 400);
   private controls: OrbitControls;
   private composer: EffectComposer;
   private bloom: UnrealBloomPass;
@@ -61,8 +60,6 @@ export class Stage3D implements ViewRenderer {
   private normalPts = new PointCloud(false);
   private addPts = new PointCloud(true);
   private confetti: THREE.InstancedMesh;
-  private crowd = new Crowd3D();
-  private cables = new Cables3D();
   private env = new Environment();
   private bounds: RigBounds = { cx: 0, x0: -6, x1: 6, front: 4, back: -4, top: 8 };
   private boundsKey = "";
@@ -72,16 +69,13 @@ export class Stage3D implements ViewRenderer {
   private guideLines: THREE.LineSegments;
   private hoverAt = 0;
   /** Playable FOH desk; only built when the viewpoints feature ships. */
-  private foh: FohConsole | null = FEATURES.viewpoints ? new FohConsole() : null;
-  /** Audience spots of the current venue and the quality level they were seated for. */
-  private crowdSpots: CrowdSpot[] = [];
   private tmpColor = new THREE.Color();
-  private crowdLevel = "";
   private limits: CamLimits | null = null;
+  /** Farthest orbit distance: follows the stage size (see syncEnvironment). */
+  private orbitMax = 60;
   /** Current viewpoint; "orbit" = free camera. */
   private spot: CamSpot = "orbit";
   /** Pointer held on a console control. */
-  private consoleHold: Control | null = null;
   private helpers = new Map<string, THREE.Box3Helper>();
   private ro: ResizeObserver;
   private raycaster = new THREE.Raycaster();
@@ -96,11 +90,15 @@ export class Stage3D implements ViewRenderer {
     starts: Record<string, { x: number; y: number; z: number }>;
     sx: number;
     sy: number;
+    /** Layout when the move started (drop check, see freeSpot). */
+    before: StageObject[];
   } | null = null;
-  private down: { x: number; y: number; hit: string | null; shift: boolean } | null = null;
+  /** hit: what a drag moves; pick: what a plain click selects (the nearest item under the pointer). */
+  private down: { x: number; y: number; hit: string | null; pick: string | null; shift: boolean } | null = null;
   private disposed = false;
   private frameNo = 0;
   private pixelRatio = 0;
+  private msaa = 0;
   private onLost: (() => void) | null;
   private walker: WalkControls;
   private lastFrame = 0;
@@ -120,6 +118,8 @@ export class Stage3D implements ViewRenderer {
   private tmpS = new THREE.Vector3();
   private tmpC = new THREE.Color();
   private candidates: SpotCandidate[] = [];
+  /** Fixtures that had a real spotlight last frame. */
+  private spotOwners = new Set<string>();
   private candidatePool: SpotCandidate[] = [];
 
   constructor(host: HTMLElement, onLost?: () => void) {
@@ -129,8 +129,8 @@ export class Stage3D implements ViewRenderer {
     // so a multisampled default framebuffer would only waste memory
     this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.1;
-    this.renderer.setClearColor(0x060607);
+    this.renderer.toneMappingExposure = 1.3;
+    this.renderer.setClearColor(ENV_CLEAR);
     host.appendChild(this.renderer.domElement);
     this.renderer.domElement.style.display = "block";
     this.renderer.domElement.style.touchAction = "none";
@@ -147,9 +147,13 @@ export class Stage3D implements ViewRenderer {
 
     this.buildEnvironment();
 
-    this.composer = new EffectComposer(this.renderer);
+    // the scene is drawn into a multisampled target: without it thin truss members, grid lines
+    // and beam edges alias and crawl from frame to frame (seen as flicker)
+    this.msaa = monitor.profile.msaa;
+    const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: this.msaa });
+    this.composer = new EffectComposer(this.renderer, rt);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.6, 0.45, 0.55);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.6, 0.45, 1);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
 
@@ -165,8 +169,7 @@ export class Stage3D implements ViewRenderer {
     this.guideLines.renderOrder = 999;
     this.guideLines.frustumCulled = false;
     this.guideLines.visible = false;
-    if (this.foh) this.scene.add(this.foh.group);
-    this.scene.add(this.env.group, this.root, this.beamRoot, this.normalPts.points, this.addPts.points, this.confetti, this.crowd.group, this.guideLines, this.cables.group);
+    this.scene.add(this.env.group, this.root, this.beamRoot, this.normalPts.points, this.addPts.points, this.confetti, this.guideLines);
 
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(host);
@@ -184,9 +187,10 @@ export class Stage3D implements ViewRenderer {
   }
 
   private buildEnvironment() {
-    this.scene.fog = new THREE.FogExp2(0x060607, 0.006);
-    this.scene.add(new THREE.HemisphereLight(0x5a5a66, 0x050508, 0.55));
-    const fill = new THREE.DirectionalLight(0xc8ccd8, 0.25);
+    // a lit room, not a black void: sky/ground fill plus a soft key light from the front
+    this.scene.fog = new THREE.FogExp2(ENV_CLEAR, 0.004);
+    this.scene.add(new THREE.HemisphereLight(0xd8dce6, 0x3a3c42, 1.1));
+    const fill = new THREE.DirectionalLight(0xf0f2f8, 0.9);
     fill.position.set(-10, 20, 25);
     this.scene.add(fill);
 
@@ -197,7 +201,7 @@ export class Stage3D implements ViewRenderer {
     room.dispose();
     pmrem.dispose();
     this.scene.environment = this.envTex;
-    this.scene.environmentIntensity = 0.05;
+    this.scene.environmentIntensity = 0.3;
 
     const amb = new THREE.AmbientLight(0xffffff, 0);
     const head = new THREE.DirectionalLight(0xfff4e6, 0);
@@ -238,9 +242,6 @@ export class Stage3D implements ViewRenderer {
     this.coneGeo.dispose();
     this.models.dispose();
     this.env.dispose();
-    this.foh?.dispose();
-    this.crowd.dispose();
-    this.cables.dispose();
     this.envTex?.dispose();
     this.renderer.dispose();
     // release the WebGL context right away, otherwise every view switch would pile one up
@@ -264,6 +265,15 @@ export class Stage3D implements ViewRenderer {
     this.renderer.setPixelRatio(pr);
     this.composer.setPixelRatio(pr);
     this.resize();
+  }
+
+  private applyMsaa(n: number) {
+    if (n === this.msaa) return;
+    this.msaa = n;
+    for (const t of [this.composer.renderTarget1, this.composer.renderTarget2]) {
+      t.samples = n;
+      t.dispose(); // re-created with the new sample count on the next render
+    }
   }
 
   private resize() {
@@ -306,6 +316,7 @@ export class Stage3D implements ViewRenderer {
     this.frameNo++;
     const prof = monitor.profile;
     this.applyPixelRatio();
+    this.applyMsaa(prof.msaa);
     this.bloom.enabled = prof.bloom;
     const s = useStage.getState();
     const { fx } = s;
@@ -313,32 +324,24 @@ export class Stage3D implements ViewRenderer {
     // work light fades in / out
     const w = this.work!;
     w.k += ((s.workLight ? 1 : 0) - w.k) * Math.min(1, dt * 6 || 1);
-    w.amb.intensity = w.k * 0.06;
-    w.hemi.intensity = w.k * 0.35;
-    w.head.intensity = w.k * 0.6;
-    this.scene.environmentIntensity = 0.05 + w.k * 0.4;
+    w.amb.intensity = w.k * 0.25;
+    w.hemi.intensity = w.k * 0.7;
+    w.head.intensity = w.k * 1.2;
+    this.scene.environmentIntensity = 0.06 + w.k * 0.8;
     if (w.k > 0.001) this.aimHeadlight(s.walk);
-    (this.scene.fog as THREE.FogExp2).density = (0.003 + fx.haze * 0.006) * (1 - w.k * 0.6);
+    (this.scene.fog as THREE.FogExp2).density = (0.0015 + fx.haze * 0.003) * (1 - w.k * 0.6);
 
     this.syncNodes(s.objects);
-    this.cables.update(s.cables3d && !s.walk, s.objects, s.cables);
-    this.syncEnvironment(resolveScene(s.scene, s.presetId));
+    this.flyStep(dt);
+    this.syncEnvironment();
     if (s.camSpot !== this.spot) this.applySpot(s.camSpot);
-    this.foh?.update();
     this.updateLights(fx.haze);
     if (this.frameNo % prof.ledEvery === 0) this.updateLeds();
     this.updateParticles();
-    this.crowd.group.visible = s.showCrowd;
-    if (s.showCrowd) {
-      if (this.crowdLevel !== monitor.level) this.seatCrowd();
-      // the crowd only bobs while the show is actually busy
-      const busy = !fx.blackout && (fx.movement !== "none" || fx.chase || fx.audio || (fx.dimmerFx ?? "none") !== "none" || !!s.show);
-      if (this.frameNo % prof.crowdEvery === 0) this.crowd.update(engine.clock.fxBeat, s.crowdMotion && busy, this.camera.position);
-    }
-    this.env.update(engine.clock.real);
     this.updateSelection(s.selected);
 
     if (s.walk !== this.walker.enabled) this.setWalk(s.walk, s.objects);
+    if (s.walkEdit !== this.walker.isPaused) this.walker.setPaused(s.walkEdit);
     if (s.walk) this.walker.update(dt, s.objects);
     else {
       this.controls.update();
@@ -410,11 +413,11 @@ export class Stage3D implements ViewRenderer {
   }
 
   /** Reusable spotlight candidate (positions/directions are copied in). */
-  private candidate(pos: THREE.Vector3, dir: THREE.Vector3, color: number, k: number, beam: number) {
+  private candidate(pos: THREE.Vector3, dir: THREE.Vector3, color: number, k: number, beam: number, rank: number, id: string) {
     const i = this.candidates.length;
     let c = this.candidatePool[i];
     if (!c) {
-      c = { pos: new THREE.Vector3(), dir: new THREE.Vector3(), color: 0, k: 0, beam: 0 };
+      c = { pos: new THREE.Vector3(), dir: new THREE.Vector3(), color: 0, k: 0, beam: 0, rank: 0, id: "" };
       this.candidatePool[i] = c;
     }
     c.pos.copy(pos);
@@ -422,6 +425,8 @@ export class Stage3D implements ViewRenderer {
     c.color = color;
     c.k = k;
     c.beam = beam;
+    c.rank = rank + (this.spotOwners.has(id) ? 1 : 0);
+    c.id = id;
     this.candidates.push(c);
   }
 
@@ -430,6 +435,7 @@ export class Stage3D implements ViewRenderer {
     this.candidates.length = 0;
     const dir = new THREE.Vector3();
     const src = this.tmpV;
+    const objects = useStage.getState().objects;
 
     for (const n of this.nodes.values()) {
       const o = n.obj;
@@ -471,10 +477,16 @@ export class Stage3D implements ViewRenderer {
             k = live.on ? live.intensity : 0;
             n.lensMat?.color.setHex(k > 0.01 ? scaleColor(live.color, 0.4 + k) : 0x1a1a1e);
           }
+          // the spot pool follows fixtures, not their chase / dimmer level: assigning by the
+          // momentary level made real lights jump between fixtures every beat (flicker)
+          if (i === 0 && o.type !== "laser")
+            this.candidate(src, dir, color, k * (pixels ? 0.6 : 1), live.beam, o.light.intensity * kindK * (pixels ? 0.6 : 1), o.id);
           if (k <= 0.01) continue;
 
           const laser = o.type === "laser";
-          const t = dir.y < -0.02 ? clamp(src.y / -dir.y, 0.1, laser ? 120 : 45) : laser ? 80 : 20;
+          const tFloor = dir.y < -0.02 ? clamp(src.y / -dir.y, 0.1, laser ? 120 : 45) : laser ? 80 : 20;
+          // the beam ends on the roof canvas, a speaker, an LED wall… instead of shining through
+          const t = Math.max(0.1, beamStop(objects, src.x, src.z, src.y, dir.x, dir.z, dir.y, tFloor, o.id));
           const b = this.beamMesh(n, bi++);
           b.position.copy(src);
           b.quaternion.setFromUnitVectors(DOWN, dir);
@@ -486,8 +498,6 @@ export class Stage3D implements ViewRenderer {
           m.uniforms.opacity.value = k * hazeK * kindK * kindK * narrowK * narrowK * pixK * (laser ? 1.4 : 0.38);
 
 
-          // bars only contribute their first lit pixel as a real light source
-          if (!pixels || bi === 1) this.candidate(src, dir, color, k * (pixels ? 0.6 : 1), live.beam);
         }
       }
       for (let i = bi; i < n.beams.length; i++) n.beams[i].visible = false;
@@ -495,14 +505,19 @@ export class Stage3D implements ViewRenderer {
     }
 
     // the strongest lights get a real SpotLight
-    const candidates = this.candidates.sort((a, b) => b.k - a.k);
+    const candidates = this.candidates.sort((a, b) => b.rank - a.rank || (a.id < b.id ? -1 : 1));
     const maxSpots = monitor.profile.spotLights;
+    this.spotOwners.clear();
     this.spots.forEach((s, i) => {
+      // lights outside the profile leave the scene: every light in it costs shader work per pixel,
+      // even at zero intensity (toggling only recompiles when the quality level changes)
+      s.visible = i < maxSpots;
       const c = i < maxSpots ? candidates[i] : undefined;
       if (!c) {
         s.intensity = 0;
         return;
       }
+      this.spotOwners.add(c.id);
       s.position.copy(c.pos);
       s.target.position.copy(c.pos).addScaledVector(c.dir, 10);
       s.target.updateMatrixWorld();
@@ -549,22 +564,27 @@ export class Stage3D implements ViewRenderer {
     for (const p of engine.particles.list) {
       const look = particleLook(p);
       if (look.alpha < 0.01) continue;
-      if (p.kind === "confetti") {
+      if (p.kind === "confetti" || p.kind === "streamer") {
         if (ci >= MAX_CONFETTI) continue;
         e.set(p.rot, p.rot * 0.7 + p.seed * 6, p.rot * 1.3);
         q.setFromEuler(e);
         v.set(p.x, p.z, p.y);
-        sc.set(look.size, look.size * 0.6, 1);
+        // a streamer is a long thin ribbon, confetti a small card
+        if (p.kind === "streamer") sc.set(0.05, look.size, 1);
+        else sc.set(look.size, look.size * 0.6, 1);
         m4.compose(v, q, sc);
         this.confetti.setMatrixAt(ci, m4);
         this.confetti.setColorAt(ci, col.setHex(look.color));
         ci++;
       } else if (look.additive) {
-        ap.push(p.x, p.z, p.y, look.color, look.alpha, look.size * (p.kind === "spark" ? 2.2 : 1.2));
+        ap.push(p.x, p.z, p.y, look.color, look.alpha, look.size * (p.kind === "spark" || p.kind === "waterfall" || p.kind === "pyro" ? 2.2 : 1.2));
       } else {
-        np.push(p.x, p.z, p.y, look.color, look.alpha, look.size * 1.3);
+        const smoke = p.kind === "fog" || p.kind === "co2";
+        // smoke is grey and thin in the dark; it reads where light hits it (beams are drawn on top)
+        np.push(p.x, p.z, p.y, smoke ? scaleColor(look.color, 0.28) : look.color, look.alpha * (smoke ? 0.4 : 1), look.size * 1.3, smoke ? 0.05 + p.seed : 0);
       }
     }
+    np.mat.uniforms.time.value = engine.particles.time;
     np.commit();
     ap.commit();
     this.confetti.count = ci;
@@ -605,34 +625,19 @@ export class Stage3D implements ViewRenderer {
   }
 
   /** Rebuilds the venue and the audience when the scene kind or the rig size changes. */
-  private syncEnvironment(kind: ReturnType<typeof resolveScene>) {
-    const key = `${kind}|${this.boundsKey}`;
+  private syncEnvironment() {
+    const key = this.boundsKey;
     if (key === this.env.key || this.drag?.moved) return;
     this.env.key = key;
-    const r = this.env.build(kind, this.bounds, !this.foh);
+    const r = this.env.build(this.bounds);
     (this.scene.fog as THREE.FogExp2).color.setHex(r.fog);
     this.renderer.setClearColor(r.clear);
     this.limits = r.limits;
-    if (this.foh) {
-      this.foh.place(r.foh.x, r.foh.y, r.foh.z);
-      this.foh.group.updateMatrixWorld(true);
-    }
-    // keep the area around the FOH desk free
-    // ... and the floor gear of the cable plan (consoles, distros, racks)
-    this.crowdSpots = r.spots.filter(
-      (p) =>
-        (Math.abs(p.x - r.foh.x) > 3 || Math.abs(p.z - (r.foh.z + 0.3)) > 2.6) &&
-        !this.gear.some((o) => o.z < 1 && Math.abs(p.x - o.x) < o.w / 2 + 0.7 && Math.abs(p.z - o.y) < o.d / 2 + 0.7),
-    );
-    this.seatCrowd();
-    // the FOH desk may have moved: re-seat a fixed viewpoint
+    // orbit distance follows the stage size: close enough to see the show, no flying off
+    const b = this.bounds;
+    this.orbitMax = Math.max(25, Math.max(b.x1 - b.x0, b.top * 2) * 1.8);
+    if (this.spot === "orbit") this.controls.maxDistance = this.orbitMax;
     if (this.spot !== "orbit") this.applySpot(this.spot);
-  }
-
-  /** Seats the audience within the crowd budget of the current quality level. */
-  private seatCrowd() {
-    this.crowdLevel = monitor.level;
-    this.crowd.layout(this.crowdSpots, monitor.profile.crowd);
   }
 
   /** Keeps the orbit camera inside the venue: no flying behind walls, under seats or into decks. */
@@ -677,7 +682,7 @@ export class Stage3D implements ViewRenderer {
       c.enablePan = true;
       c.rotateSpeed = 1;
       c.minDistance = 2;
-      c.maxDistance = 120;
+      c.maxDistance = this.orbitMax;
       c.minPolarAngle = 0;
       c.maxPolarAngle = Math.PI * 0.495;
       this.fitAll();
@@ -687,12 +692,7 @@ export class Stage3D implements ViewRenderer {
     const objs = useStage.getState().objects;
     const eye = new THREE.Vector3();
     const look = new THREE.Vector3();
-    let dip = 0;
-    if (spot === "foh" && this.foh) {
-      this.foh.eye(eye);
-      look.set(b.cx, 2.5, b.front - 2);
-      dip = 0.24; // look down a little so the desk is in view
-    } else if (spot === "stage") {
+    if (spot === "stage") {
       // downstage center of the decks, looking at the audience
       const decks = objs.filter((o) => o.type === "stage");
       let front = b.front;
@@ -703,15 +703,19 @@ export class Stage3D implements ViewRenderer {
         back = Math.min(...decks.map((o) => o.y - o.d / 2));
         cx = (Math.min(...decks.map((o) => o.x - o.w / 2)) + Math.max(...decks.map((o) => o.x + o.w / 2))) / 2;
       }
-      const z = Math.max(back + 0.8, front - 1.8);
-      eye.set(cx, supportTop(cx, z, objs, new Set()) + 1.7, z);
-      look.set(cx, 1.2, front + 18);
+      // upstage, beside the drum riser and a little above head height: over the band to the crowd
+      const z = back + Math.min(1.2, (front - back) * 0.15);
+      const x = cx + Math.min(2.2, (b.x1 - b.x0) * 0.12);
+      eye.set(x, supportTop(x, z, objs, new Set()) + 2.4, z);
+      look.set(cx, 1.4, front + 14);
     } else {
-      eye.set(b.cx + 1.2, 1.7, b.front + 7);
-      look.set(b.cx, Math.max(2, b.top * 0.35), b.back);
+      // a few rows back in the crowd, eye height of a tall person: the barrier stays below the deck
+      const back = Math.max(9, (b.x1 - b.x0) * 0.42);
+      eye.set(b.cx + 1.2, 2.2, b.front + back);
+      look.set(b.cx, Math.max(2.2, b.top * 0.4), b.back);
     }
     const dir = look.sub(eye).normalize();
-    const pitch = Math.asin(clamp(dir.y, -1, 1)) - dip;
+    const pitch = Math.asin(clamp(dir.y, -1, 1));
     const yaw = Math.atan2(dir.x, dir.z);
     dir.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
     this.camera.fov = 62;
@@ -771,13 +775,18 @@ export class Stage3D implements ViewRenderer {
   }
 
   private pick(clientX: number, clientY: number): string | null {
+    return this.pickAll(clientX, clientY)[0] ?? null;
+  }
+
+  /** Items under the pointer, nearest first (each once). */
+  private pickAll(clientX: number, clientY: number): string[] {
     this.raycaster.setFromCamera(this.ndc(clientX, clientY), this.camera);
-    const hits = this.raycaster.intersectObjects(this.root.children, true);
-    for (const h of hits) {
+    const out: string[] = [];
+    for (const h of this.raycaster.intersectObjects(this.root.children, true)) {
       const id = h.object.userData.id as string | undefined;
-      if (id) return id;
+      if (id && !out.includes(id)) out.push(id);
     }
-    return null;
+    return out;
   }
 
   /** Drag plane for a mode, through point p: the floor plane, or an upright plane facing the camera. */
@@ -790,43 +799,57 @@ export class Stage3D implements ViewRenderer {
 
   private onDown = (e: PointerEvent) => {
     if (e.button !== 0) return;
-    const s = useStage.getState();
-    if (s.walk) return;
-    const ctl = this.pickControl(e.clientX, e.clientY);
-    if (ctl) {
-      // the desk is played like a real one: the camera stays put meanwhile
-      this.controls.enabled = false;
-      this.consoleHold = ctl;
-      if (ctl.kind === "btn") this.foh?.press(ctl.id);
-      else this.dragFader(ctl.i, e);
-      return;
+    let s = useStage.getState();
+    let clientX = e.clientX;
+    let clientY = e.clientY;
+    let justEnteredWalkEdit = false;
+    if (s.walk && !s.walkEdit) {
+      // With pointer lock the browser hides the cursor; the crosshair points at the screen centre.
+      if (document.pointerLockElement === this.renderer.domElement) {
+        const rect = this.renderer.domElement.getBoundingClientRect();
+        clientX = rect.left + rect.width / 2;
+        clientY = rect.top + rect.height / 2;
+      }
+      const target = this.pick(clientX, clientY);
+      if (!target) return; // empty space remains a look / pointer-lock gesture
+      // Clicking a rig item pauses the walk and opens its editor immediately.
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      s.setWalkEdit(true);
+      this.walker.setPaused(true);
+      s = useStage.getState();
+      justEnteredWalkEdit = true;
     }
-    const hit = this.pick(e.clientX, e.clientY);
-    this.down = { x: e.clientX, y: e.clientY, hit, shift: e.shiftKey };
-    if (!hit || e.shiftKey || this.spot !== "orbit") return;
+    // selection lock (outside Build) or a stage that just loaded: clicks only steer the camera
+    const hits = justEnteredWalkEdit || canPick() ? this.pickAll(clientX, clientY) : [];
+    // gear inside the current selection drags the selection (a selected deck with gear on it);
+    // a click without a drag selects the nearest item (onUp)
+    const hit = hits.find((id) => s.selected.includes(id)) ?? hits[0] ?? null;
+    this.down = { x: clientX, y: clientY, hit, pick: hits[0] ?? null, shift: e.shiftKey };
+    if (!hit || e.shiftKey || (this.spot !== "orbit" && !s.walkEdit)) return;
     let sel = s.selected;
     if (!sel.includes(hit)) {
       sel = [hit];
       s.select(sel);
     }
+    // Let the first click select; use a second click-drag to move after the cursor is released.
+    if (justEnteredWalkEdit) return;
     const o = s.objects.find((x) => x.id === hit)!;
     const center = new THREE.Vector3(o.x, o.z + o.h / 2, o.y);
     const plane = this.dragPlane("plane", center);
-    this.raycaster.setFromCamera(this.ndc(e.clientX, e.clientY), this.camera);
+    this.raycaster.setFromCamera(this.ndc(clientX, clientY), this.camera);
     const start = new THREE.Vector3();
     if (!this.raycaster.ray.intersectPlane(plane, start)) return;
     const starts: Record<string, { x: number; y: number; z: number }> = {};
-    for (const ob of s.objects) if (sel.includes(ob.id) && canMove(ob)) starts[ob.id] = { x: ob.x, y: ob.y, z: ob.z };
+    // gear on a moved deck / under a moved truss (and the towers holding it) comes along
+    const moving = new Set(withAttached(s.objects, sel.filter((id) => canMove(s.objects.find((x) => x.id === id))), true, canMove));
+    for (const ob of s.objects) if (moving.has(ob.id) && canMove(ob)) starts[ob.id] = { x: ob.x, y: ob.y, z: ob.z };
     if (!starts[hit]) return;
-    this.drag = { active: true, moved: false, mode: "plane", start, plane, primary: hit, starts, sx: e.clientX, sy: e.clientY };
+    this.drag = { active: true, moved: false, mode: "plane", start, plane, primary: hit, starts, sx: clientX, sy: clientY, before: s.objects };
     this.controls.enabled = false;
   };
 
   private onMove = (e: PointerEvent) => {
-    if (this.consoleHold) {
-      if (this.consoleHold.kind === "fader") this.dragFader(this.consoleHold.i, e);
-      return;
-    }
     const d = this.drag;
     if (!d?.active) {
       this.hover(e);
@@ -847,7 +870,10 @@ export class Stage3D implements ViewRenderer {
       d.mode = mode;
       d.plane = this.dragPlane(mode, new THREE.Vector3(po.x, po.z + po.h / 2, po.y));
       if (!this.raycaster.ray.intersectPlane(d.plane, d.start)) return;
-      for (const id of Object.keys(d.starts)) {
+      // lifting a truss must not pull its towers off the floor
+      const ids = withAttached(s.objects, s.selected.filter((id) => canMove(s.objects.find((x) => x.id === id))), mode === "plane", canMove);
+      d.starts = {};
+      for (const id of ids) {
         const o = s.objects.find((x) => x.id === id);
         if (o) d.starts[id] = { x: o.x, y: o.y, z: o.z };
       }
@@ -876,70 +902,57 @@ export class Stage3D implements ViewRenderer {
         ny = r.v;
         guides = r.guides;
       }
+      const make = (dx: number, dy: number) => {
+        const out: Record<string, Partial<StageObject>> = {};
+        for (const [id, st] of Object.entries(d.starts)) out[id] = { x: +(st.x + dx).toFixed(3), y: +(st.y + dy).toFixed(3) };
+        // resting on decks / hanging from trusses is not grid snapping: Alt alone turns it off
+        if (!e.altKey) settlePatches(s.objects, out, "top");
+        return out;
+      };
       const dx = nx - ps.x;
       const dy = ny - ps.y;
-      for (const [id, st] of Object.entries(d.starts)) patches[id] = { x: +(st.x + dx).toFixed(3), y: +(st.y + dy).toFixed(3) };
-      if (snap) settlePatches(s.objects, patches, "top");
+      // slide along a blocking edge; when that fails too the item still follows the pointer
+      // and the drop moves it to the nearest free spot (onUp)
+      const want = make(dx, dy);
+      Object.assign(patches, solidMove(s.objects, want, (axis) => (axis === "x" ? make(dx, po.y - ps.y) : make(po.x - ps.x, dy))) ?? want);
     }
     s.patchMany(patches);
     this.showGuides(guides);
   };
 
   private onUp = (e: PointerEvent) => {
-    if (this.consoleHold) {
-      this.consoleHold = null;
-      this.foh?.release();
-      this.controls.enabled = true;
-      return;
-    }
     const dn = this.down;
+    const dr = this.drag;
     this.down = null;
     this.drag = null;
+    if (dr?.moved) {
+      // never leave an item inside another: nearest free spot, else back where it came from
+      const st = useStage.getState();
+      const ids = Object.keys(dr.starts);
+      const fix = freeSpot(dr.before, st.objects, ids, "xy");
+      if (fix === null) st.patchMany(Object.fromEntries(ids.map((id) => [id, { ...dr.starts[id] }])));
+      else if (Object.keys(fix).length) st.patchMany(fix);
+    }
     this.showGuides([]);
-    this.controls.enabled = true;
+    this.controls.enabled = !useStage.getState().walk;
     if (!dn || e.button !== 0) return;
     if (Math.hypot(e.clientX - dn.x, e.clientY - dn.y) > 4) return;
     const s = useStage.getState();
-    if (dn.hit && dn.shift) s.toggleSelect(dn.hit);
+    if (dn.pick && dn.shift) s.toggleSelect(dn.pick);
+    else if (dn.pick && dn.pick !== dn.hit) s.select([dn.pick]);
     else if (!dn.hit && !dn.shift) s.select([]);
   };
 
   /** Move cursor over gear (throttled raycast). */
   private hover(e: PointerEvent) {
-    if (e.buttons || e.target !== this.renderer.domElement || useStage.getState().walk) return;
+    const state = useStage.getState();
+    if (e.buttons || e.target !== this.renderer.domElement) return;
     const now = performance.now();
     if (now - this.hoverAt < 60) return;
     this.hoverAt = now;
-    const ctl = this.pickControl(e.clientX, e.clientY);
-    if (ctl) {
-      this.renderer.domElement.style.cursor = ctl.kind === "fader" ? "ns-resize" : "pointer";
-      return;
-    }
-    const id = this.pick(e.clientX, e.clientY);
+    const id = canPick() ? this.pick(e.clientX, e.clientY) : null;
     const o = id ? useStage.getState().objects.find((x) => x.id === id) : undefined;
-    // cables light up only while hovered (gear under the pointer wins)
-    this.raycaster.setFromCamera(this.ndc(e.clientX, e.clientY), this.camera);
-    const cable = o ? this.cables.hover(null) : this.cables.hover(this.raycaster);
-    this.renderer.domElement.title = cable ?? "";
-    this.renderer.domElement.style.cursor = o ? (this.spot === "orbit" && canMove(o) ? "move" : "pointer") : cable ? "help" : "";
-  }
-
-  /** Console control under the pointer (only when it is close enough to reach). */
-  private pickControl(clientX: number, clientY: number): Control | null {
-    if (!this.foh) return null;
-    this.raycaster.setFromCamera(this.ndc(clientX, clientY), this.camera);
-    const hit = this.raycaster.intersectObjects(this.foh.controls, false)[0];
-    if (!hit || hit.distance > 25) return null;
-    // something else (a person, a truss) in front of the desk wins
-    const block = this.raycaster.intersectObjects(this.root.children, true)[0];
-    if (block && block.distance < hit.distance) return null;
-    return hit.object.userData.ctl as Control;
-  }
-
-  private dragFader(i: number, e: PointerEvent) {
-    this.raycaster.setFromCamera(this.ndc(e.clientX, e.clientY), this.camera);
-    const v = this.foh?.faderAt(this.raycaster.ray);
-    if (v != null) this.foh!.setFader(i, Math.round(v * 100) / 100);
+    this.renderer.domElement.style.cursor = o ? ((this.spot === "orbit" || state.walkEdit) && canMove(o) ? "move" : "pointer") : "";
   }
 
   /** Magnet guide lines on the floor while dragging. */
@@ -1030,12 +1043,35 @@ export class Stage3D implements ViewRenderer {
     return best;
   }
 
+  floorPoint(clientX?: number, clientY?: number) {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    this.raycaster.setFromCamera(this.ndc(clientX ?? r.left + r.width / 2, clientY ?? r.top + r.height * 0.75), this.camera);
+    const p = new THREE.Vector3();
+    if (!this.raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), p)) return { x: 0, y: 0 };
+    return { x: snapTo(p.x, 0.25), y: snapTo(p.z, 0.25) };
+  }
+
   addAtCenter(type: ItemType) {
     const r = this.renderer.domElement.getBoundingClientRect();
     this.dropItem(type, r.left + r.width / 2, r.top + r.height * 0.75);
   }
 
+  /** Camera flight in progress (close-up on a device, or back). */
+  private fly: { p0: THREE.Vector3; t0: THREE.Vector3; p1: THREE.Vector3; t1: THREE.Vector3; k: number } | null = null;
+
+  private flyStep(dt: number) {
+    const f = this.fly;
+    if (!f) return;
+    f.k = Math.min(1, f.k + dt / 1.1);
+    const e = f.k < 0.5 ? 4 * f.k ** 3 : 1 - (-2 * f.k + 2) ** 3 / 2;
+    this.camera.position.lerpVectors(f.p0, f.p1, e);
+    this.controls.target.lerpVectors(f.t0, f.t1, e);
+    this.controls.update();
+    if (f.k >= 1) this.fly = null;
+  }
+
   fitAll() {
+    this.fly = null;
     if (this.spot !== "orbit") {
       this.applySpot(this.spot);
       return;

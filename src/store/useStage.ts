@@ -2,8 +2,8 @@
 
 import { create } from "zustand";
 import { pruneCables } from "@/lib/cabling";
+import { rigLayout, supportTop, trussFrame } from "@/lib/placement";
 import { createObject, uid } from "@/lib/catalog";
-import { FEATURES } from "@/lib/features";
 import { sanitizeLayers } from "@/lib/lightPresets";
 import type {
   Cable,
@@ -59,16 +59,6 @@ const HISTORY_LIMIT = 50;
 const AUTOSAVE_KEY = "stage-builder:autosave";
 const PROJECTS_KEY = "stage-builder:projects";
 const WORKLIGHT_KEY = "stage-builder:worklight";
-const CROWD_KEY = "stage-builder:crowd";
-
-/** Audience visibility is a viewing preference, kept across reloads (default on). */
-function readCrowd(): boolean {
-  try {
-    return typeof localStorage === "undefined" || localStorage.getItem(CROWD_KEY) !== "0";
-  } catch {
-    return true;
-  }
-}
 
 /** Work light defaults to on, so a new stage is never pitch dark. */
 function readWorkLight(): boolean {
@@ -88,15 +78,15 @@ interface StageState {
   /** Plan view: cable kinds drawn. */
   cableLayers: CableKind[];
   /** Show cable runs in the 3D view. */
-  cables3d: boolean;
   selected: string[];
   view: ViewMode;
   cameras: Record<View2D, Camera>;
   snap: boolean;
-  showCrowd: boolean;
   fx: Effects;
   cues: Cue[];
   activeCue: string | null;
+  /** Wall-clock time of the latest cue recall; runtime display only. */
+  activeCueSince: number;
   /** GO order as cue ids (repeats allowed); null follows the order of `cues`. */
   cueList: string[] | null;
   /** Position in the GO order of the last cue played from it, -1 when none. */
@@ -115,19 +105,27 @@ interface StageState {
   beatFollow: boolean;
   /** Layout lock: nothing can be moved, resized or deleted (light settings stay editable). */
   layoutLocked: boolean;
+  /** When the last project / stage was loaded (performance.now), see canPick. */
+  loadedAt: number;
+  /** Build mode is on: the only mode where gear can be added, moved, resized or deleted. */
+  buildMode: boolean;
+  setBuildMode: (on: boolean) => void;
   /** First-person walk mode in the 3D view. */
   walk: boolean;
+  /** Pauses first-person controls so the rig can be edited without leaving the walk view. */
+  walkEdit: boolean;
   /** Work light: neutral house light so the stage is visible while building. */
   workLight: boolean;
   projectName: string;
   /** Preset the current project came from, null for a free-standing project. */
   presetId: string | null;
+  /** Music style the generated cues follow (null: none chosen). */
+  genre: string | null;
+  setGenre: (genre: string) => void;
   /** 3D venue around the rig. */
   scene: SceneSetting;
   /** 3D viewpoint: free orbit or a fixed eye point (stage, crowd, FOH desk). */
   camSpot: CamSpot;
-  /** The 3D audience dances / sways. */
-  crowdMotion: boolean;
   past: Snapshot[];
   future: Snapshot[];
   lastRecord: { key: string; time: number };
@@ -140,18 +138,19 @@ interface StageState {
   setCamera: (v: View2D, cam: Partial<Camera>) => void;
   resetCamera: () => void;
   setSnap: (s: boolean) => void;
-  setShowCrowd: (s: boolean) => void;
   setLayoutLocked: (v: boolean) => void;
   setWalk: (v: boolean) => void;
+  setWalkEdit: (v: boolean) => void;
   setWorkLight: (v: boolean) => void;
   setScene: (v: SceneSetting) => void;
   /** Jumps to a 3D viewpoint (switches to the 3D view). */
   setCamSpot: (v: CamSpot) => void;
-  setCrowdMotion: (v: boolean) => void;
   /** Locks or unlocks the selected objects. */
   lockSelected: (locked: boolean) => void;
 
   addObject: (type: ItemType, x: number, y: number, z?: number) => void;
+  /** Adds several objects in one undo step and selects them (kits). */
+  addObjects: (objs: StageObject[]) => void;
   addCable: (c: Omit<Cable, "id">) => string;
   updateCable: (id: string, patch: Partial<Cable>) => void;
   removeCables: (ids: string[]) => void;
@@ -159,7 +158,6 @@ interface StageState {
   setPlan: (objects: StageObject[], cables: Cable[]) => void;
   selectCables: (ids: string[]) => void;
   setCableLayers: (kinds: CableKind[]) => void;
-  setCables3d: (v: boolean) => void;
   updateObjects: (ids: string[], patch: Partial<StageObject>, recordKey?: string) => void;
   patchMany: (patches: Record<string, Partial<StageObject>>) => void;
   setObjects: (objs: StageObject[]) => void;
@@ -195,20 +193,35 @@ interface StageState {
   toProject: () => ProjectFile;
 }
 
+/** Layout, cables and cues as last loaded or saved: compared by reference (immutable state). */
+let clean: { objects: unknown; cables: unknown; cues: unknown } | null = null;
+
+/** The stage was changed since it was loaded or saved (worth asking before replacing it). */
+export function hasChanges(): boolean {
+  const { objects, cables, cues } = useStage.getState();
+  if (!clean) return objects.length > 0;
+  return objects !== clean.objects || cables !== clean.cables || cues !== clean.cues;
+}
+
+/** Marks the current state as saved. */
+export function markClean() {
+  const { objects, cables, cues } = useStage.getState();
+  clean = { objects, cables, cues };
+}
+
 export const useStage = create<StageState>()((set, get) => ({
   objects: [],
   cables: [],
   selectedCables: [],
   cableLayers: ["power", "dmx", "audio", "video", "network"],
-  cables3d: true,
   selected: [],
   view: "front",
   cameras: structuredClone(DEFAULT_CAMS),
   snap: true,
-  showCrowd: readCrowd(),
   fx: { ...DEFAULT_FX },
   cues: [],
   activeCue: null,
+  activeCueSince: 0,
   cueList: null,
   cuePos: -1,
   dmxMode: "off",
@@ -219,13 +232,17 @@ export const useStage = create<StageState>()((set, get) => ({
   bpm: 120,
   beatFollow: false,
   layoutLocked: false,
+  loadedAt: 0,
+  buildMode: true,
   walk: false,
+  walkEdit: false,
   workLight: readWorkLight(),
   projectName: "New stage",
   presetId: null,
+  genre: null,
+  setGenre: (genre) => set({ genre }),
   scene: "auto",
   camSpot: "orbit",
-  crowdMotion: false,
   past: [],
   future: [],
   lastRecord: { key: "", time: 0 },
@@ -275,15 +292,10 @@ export const useStage = create<StageState>()((set, get) => ({
   resetCamera: () =>
     set((s) => (s.view === "3d" || s.view === "plan" ? {} : { cameras: { ...s.cameras, [s.view]: { ...DEFAULT_CAMS[s.view] } } })),
   setSnap: (snap) => set({ snap }),
-  setShowCrowd: (showCrowd) => {
-    try {
-      localStorage.setItem(CROWD_KEY, showCrowd ? "1" : "0");
-    } catch {
-      /* storage disabled */
-    }
-    set({ showCrowd });
-  },
   setLayoutLocked: (layoutLocked) => set({ layoutLocked }),
+  // gear is only selected in Build: leaving it drops the selection
+  setBuildMode: (buildMode) => set(buildMode ? { buildMode } : { buildMode, selected: [], selectedCables: [] }),
+
   setWorkLight: (workLight) => {
     try {
       localStorage.setItem(WORKLIGHT_KEY, workLight ? "1" : "0");
@@ -294,14 +306,10 @@ export const useStage = create<StageState>()((set, get) => ({
   },
   setScene: (scene) => set({ scene }),
   setCamSpot: (camSpot) => {
-    if (camSpot !== "orbit" && !FEATURES.viewpoints) return;
     set(camSpot === "orbit" ? { camSpot } : { camSpot, view: "3d", walk: false });
   },
-  setCrowdMotion: (crowdMotion) => set({ crowdMotion }),
-  setWalk: (walk) =>
-    walk && !FEATURES.walk
-      ? undefined
-      : set(walk ? { walk, view: "3d", selected: [] } : { walk }),
+  setWalk: (walk) => set(walk ? { walk, walkEdit: false, view: "3d", selected: [] } : { walk, walkEdit: false }),
+  setWalkEdit: (walkEdit) => set((s) => ({ walkEdit: s.walk && walkEdit, selected: walkEdit ? s.selected : [] })),
   lockSelected: (locked) => {
     const sel = new Set(get().selected);
     if (!sel.size) return;
@@ -312,7 +320,25 @@ export const useStage = create<StageState>()((set, get) => ({
   addObject: (type, x, y, z) => {
     get().record();
     const o = createObject(type, x, y, z);
+    // a truss under a roof hangs from the roof grid on chain hoists
+    const roof = type === "truss" ? get().objects.find((r) => r.type === "roof" && Math.abs(x - r.x) < r.w / 2 && Math.abs(y - r.y) < r.d / 2) : undefined;
+    if (roof) {
+      o.z = Math.max(1, Math.round((roof.h - 1.6 - o.h) * 100) / 100);
+      o.hoist = Math.round((roof.h - 0.76 - o.z - o.h) * 100) / 100;
+    }
+    // a truss never floats: one without towers under it comes with a pair
+    if (type === "truss" && !roof && o.z > 0.5 && !get().objects.some((t) => t.type === "truss-tower" && Math.abs(t.y - y) < 0.5 && Math.abs(t.x - x) < o.w / 2 + 0.3)) {
+      const base = supportTop(x, y, get().objects, new Set());
+      const frame = trussFrame(x - o.w / 2, x + o.w / 2, y, o.z, base);
+      set((s) => ({ objects: [...s.objects, ...frame], selected: [frame[frame.length - 1].id] }));
+      return;
+    }
     set((s) => ({ objects: [...s.objects, o], selected: [o.id] }));
+  },
+  addObjects: (objs) => {
+    if (!objs.length) return;
+    get().record();
+    set((s) => ({ objects: [...s.objects, ...objs], selected: objs.map((o) => o.id) }));
   },
   addCable: (c) => {
     get().record();
@@ -336,7 +362,6 @@ export const useStage = create<StageState>()((set, get) => ({
   },
   selectCables: (selectedCables) => set({ selectedCables }),
   setCableLayers: (cableLayers) => set({ cableLayers }),
-  setCables3d: (cables3d) => set({ cables3d }),
   updateObjects: (ids, patch, recordKey) => {
     get().record(recordKey);
     const set_ = new Set(ids);
@@ -374,8 +399,8 @@ export const useStage = create<StageState>()((set, get) => ({
     }));
   },
   duplicateSelected: () => {
-    const { selected, objects } = get();
-    if (!selected.length) return;
+    const { selected, objects, buildMode } = get();
+    if (!selected.length || !buildMode) return;
     get().record();
     const sel = new Set(selected);
     const copies = objects
@@ -396,7 +421,7 @@ export const useStage = create<StageState>()((set, get) => ({
     set({ objects: [...objects.filter((o) => sel.has(o.id)), ...objects.filter((o) => !sel.has(o.id))] });
   },
 
-  select: (ids) => set({ selected: ids }),
+  select: (ids) => set(ids.length ? { selected: ids, selectedCables: [] } : { selected: ids }),
   toggleSelect: (id) =>
     set((s) => ({ selected: s.selected.includes(id) ? s.selected.filter((x) => x !== id) : [...s.selected, id] })),
   selectAll: () => set((s) => ({ selected: s.objects.map((o) => o.id) })),
@@ -417,7 +442,7 @@ export const useStage = create<StageState>()((set, get) => ({
       return { cues, cueList: list, cuePos: -1 };
     }),
   updateCue: (id, patch) => set((s) => ({ cues: s.cues.map((c) => (c.id === id ? { ...c, ...patch } : c)) })),
-  setActiveCue: (activeCue) => set({ activeCue }),
+  setActiveCue: (activeCue) => set({ activeCue, activeCueSince: activeCue ? Date.now() : 0 }),
   setCueList: (cueList) => set({ cueList, cuePos: -1 }),
   setDmxMode: (dmxMode) => set({ dmxMode }),
   setConsoleMode: (consoleMode) => set({ consoleMode }),
@@ -437,9 +462,16 @@ export const useStage = create<StageState>()((set, get) => ({
   setProjectName: (projectName) => set({ projectName }),
   loadProject: (p) => {
     get().record();
+    // real stages only: no scenery, nothing floating (see rigLayout)
+    // older files / generators may miss light numbers: a missing one crashed the inspector
+    const objects = rigLayout(p.objects).map((o) =>
+      o.light && [o.light.pan, o.light.tilt, o.light.beam, o.light.intensity].some((v) => typeof v !== "number")
+        ? { ...o, light: { ...o.light, pan: o.light.pan ?? 0, tilt: o.light.tilt ?? 0, beam: o.light.beam ?? 20, intensity: o.light.intensity ?? 1 } }
+        : o,
+    );
     set({
-      objects: p.objects,
-      cables: pruneCables(p.objects, p.cables ?? []),
+      objects,
+      cables: pruneCables(objects, p.cables ?? []),
       selectedCables: [],
       fx: { ...DEFAULT_FX, ...p.fx, audio: false },
       cues: p.cues ?? [],
@@ -449,13 +481,16 @@ export const useStage = create<StageState>()((set, get) => ({
       activeCue: null,
       projectName: p.name || "Loaded project",
       presetId: p.presetId ?? null,
+      genre: p.genre ?? null,
       scene: p.scene ?? "auto",
       selected: [],
+      loadedAt: typeof performance === "undefined" ? 0 : performance.now(),
       cameras: structuredClone(DEFAULT_CAMS),
     });
+    markClean();
   },
   toProject: () => {
-    const { objects, cables, fx, projectName, cues, cueList, bpm, presetId, scene } = get();
+    const { objects, cables, fx, projectName, cues, cueList, bpm, presetId, genre, scene } = get();
     return {
       app: "stage-builder",
       version: 2,
@@ -466,15 +501,26 @@ export const useStage = create<StageState>()((set, get) => ({
       ...(cueList ? { cueList } : {}),
       bpm,
       ...(presetId ? { presetId } : {}),
+      ...(genre ? { genre } : {}),
       ...(scene !== "auto" ? { scene } : {}),
       ...(cables.length ? { cables } : {}),
     };
   },
 }));
 
+/**
+ * May a click on the stage select gear? Only in Build mode, and never right after a stage loads
+ * (the click that picked it must not land on gear).
+ */
+export function canPick(): boolean {
+  const s = useStage.getState();
+  return s.buildMode && performance.now() - s.loadedAt >= 600;
+}
+
 /** Can the object be moved / resized / deleted (not locked, layout not locked)? */
 export function canMove(o: StageObject | undefined): boolean {
-  return !!o && !o.locked && !useStage.getState().layoutLocked && !useStage.getState().walk;
+  const s = useStage.getState();
+  return !!o && !o.locked && s.buildMode && !s.layoutLocked && (!s.walk || s.walkEdit);
 }
 
 // ---------- persistence (localStorage) ----------
@@ -502,6 +548,7 @@ export function validateProject(data: unknown): ProjectFile {
     cueList: Array.isArray(p.cueList) && p.cueList.every((id) => typeof id === "string") ? p.cueList : undefined,
     bpm: typeof p.bpm === "number" ? p.bpm : undefined,
     presetId: typeof p.presetId === "string" ? p.presetId : undefined,
+    genre: typeof p.genre === "string" ? p.genre : undefined,
     scene: SCENES.includes(p.scene as SceneSetting) ? p.scene : undefined,
     cables: Array.isArray(p.cables) ? p.cables.filter(validCable) : undefined,
   };
@@ -551,6 +598,7 @@ export function startAutosave(): boolean {
         bpm: p.bpm ?? 120,
         projectName: p.name,
         presetId: p.presetId ?? null,
+        genre: p.genre ?? null,
         scene: p.scene ?? "auto",
       });
       restored = true;
@@ -570,3 +618,6 @@ export function startAutosave(): boolean {
   });
   return restored;
 }
+
+// dev only: lets screenshot scripts drive the store
+if (typeof window !== "undefined" && process.env.NODE_ENV !== "production") (window as unknown as { __stage: typeof useStage }).__stage = useStage;

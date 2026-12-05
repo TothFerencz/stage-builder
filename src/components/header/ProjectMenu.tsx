@@ -5,8 +5,21 @@ import { useEffect, useRef, useState } from "react";
 import { engine } from "@/lib/engine";
 import { findPreset, listPresetOverrides, resetPresetOverride, resolvePreset, savePresetOverride } from "@/lib/presets/overrides";
 import type { ProjectFile } from "@/lib/types";
-import { deleteProjectLocal, DEFAULT_FX, listSavedProjects, saveProjectLocal, useStage, validateProject } from "@/store/useStage";
+import { askConfirm } from "@/lib/confirm";
+import { tr } from "@/lib/i18n";
+import { deleteProjectLocal, DEFAULT_FX, hasChanges, listSavedProjects, markClean, saveProjectLocal, useStage, validateProject } from "@/store/useStage";
 import { Menu, MenuItem } from "./Menu";
+
+/** Asks before something replaces a stage with unsaved changes. */
+export async function okToReplace(what: string): Promise<boolean> {
+  if (!hasChanges()) return true;
+  return askConfirm({
+    title: tr("Replace the current stage with “{name}”?", { name: what }),
+    body: tr("Your changes since the last save will be lost. Save first, or undo with ⌘Z afterwards."),
+    ok: tr("Replace"),
+    danger: true,
+  });
+}
 
 function exportJson() {
   const { toProject, projectName } = useStage.getState();
@@ -35,10 +48,11 @@ export default function ProjectMenu({ notify, openPresets }: { notify: (m: strin
             </MenuItem>
             <MenuItem
               icon={<FilePlus2 />}
-              onClick={() => {
+              onClick={async () => {
+                close();
+                if (!(await okToReplace(tr("Empty project")))) return;
                 loadProject({ app: "stage-builder", version: 2, name: "New stage", objects: [], fx: DEFAULT_FX, cues: [] });
                 engine.particles.clear();
-                close();
               }}
             >
               Empty project
@@ -49,6 +63,7 @@ export default function ProjectMenu({ notify, openPresets }: { notify: (m: strin
               hint="⌘S"
               onClick={() => {
                 saveProjectLocal(toProject());
+                markClean();
                 notify(`Saved: “${useStage.getState().projectName}”`);
                 close();
               }}
@@ -61,6 +76,7 @@ export default function ProjectMenu({ notify, openPresets }: { notify: (m: strin
                   icon={<BookmarkCheck />}
                   onClick={() => {
                     savePresetOverride(preset.id, toProject());
+                    markClean();
                     notify(`Stage updated: “${preset.name}”`);
                     close();
                   }}
@@ -70,9 +86,15 @@ export default function ProjectMenu({ notify, openPresets }: { notify: (m: strin
                 {preset.id in listPresetOverrides() && (
                   <MenuItem
                     icon={<RotateCcw />}
-                    onClick={() => {
+                    onClick={async () => {
                       close();
-                      if (!window.confirm(`Reset “${preset.name}” to the original? Your saved changes to this stage will be lost.`)) return;
+                      const yes = await askConfirm({
+                        title: tr("Reset “{name}”?", { name: tr(preset.name) }),
+                        body: tr("The stage goes back to the original. Your saved changes to this stage will be lost."),
+                        ok: tr("Reset"),
+                        danger: true,
+                      });
+                      if (!yes) return;
                       resetPresetOverride(preset.id);
                       engine.particles.clear();
                       loadProject(resolvePreset(preset));
@@ -95,10 +117,11 @@ export default function ProjectMenu({ notify, openPresets }: { notify: (m: strin
             <SavedList
               saved={saved}
               refresh={() => setSaved(listSavedProjects())}
-              onLoad={(p) => {
+              onLoad={async (p) => {
+                close();
+                if (!(await okToReplace(p.name))) return;
                 loadProject(p);
                 notify(`Loaded: “${p.name}”`);
-                close();
               }}
             />
           </>
@@ -114,7 +137,9 @@ export default function ProjectMenu({ notify, openPresets }: { notify: (m: strin
           e.target.value = "";
           if (!f) return;
           try {
-            loadProject(validateProject(JSON.parse(await f.text())));
+            const proj = validateProject(JSON.parse(await f.text()));
+            if (!(await okToReplace(proj.name || f.name))) return;
+            loadProject(proj);
             notify(`Imported: ${f.name}`);
           } catch (err) {
             notify(err instanceof Error ? err.message : "Invalid file");
@@ -140,7 +165,15 @@ function SavedList({ saved, refresh, onLoad }: { saved: Record<string, ProjectFi
             type="button"
             title="Delete"
             className="px-2 text-zinc-600 opacity-0 hover:text-red-400 group-hover:opacity-100"
-            onClick={() => {
+            onClick={async (e) => {
+              e.stopPropagation();
+              const yes = await askConfirm({
+                title: tr("Delete the saved project “{name}”?", { name: n }),
+                body: tr("It is removed from this browser for good."),
+                ok: tr("Delete"),
+                danger: true,
+              });
+              if (!yes) return;
               deleteProjectLocal(n);
               refresh();
             }}

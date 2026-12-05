@@ -1,10 +1,12 @@
 import type { ItemType, LightKind, SfxKind, StageObject } from "./types";
 
-export type Category = "stage" | "truss" | "audio" | "video" | "lighting" | "effects" | "decor" | "control";
+export type Category = "stage" | "truss" | "people" | "band" | "audio" | "video" | "lighting" | "effects" | "decor" | "control";
 
 export const CATEGORIES: { id: Category; label: string; color: string }[] = [
   { id: "stage", label: "Stage", color: "#94a3b8" },
   { id: "truss", label: "Truss", color: "#d4d4d8" },
+  { id: "people", label: "People", color: "#fda4af" },
+  { id: "band", label: "Band & mics", color: "#fb7185" },
   { id: "audio", label: "Audio", color: "#34d399" },
   { id: "video", label: "Video", color: "#60a5fa" },
   { id: "lighting", label: "Lighting", color: "#facc15" },
@@ -38,6 +40,22 @@ export const CATALOG: CatalogItem[] = [
   { type: "booth", label: "DJ booth", category: "stage", hint: "DJ / mixing desk table", defaultZ: 1.2, defaults: box("booth", "DJ booth", 2.2, 0.8, 1.05, "#17171d") },
   { type: "truss", label: "Truss (horizontal)", category: "truss", hint: "Lighting bridge for fixtures", defaultZ: 7, defaults: box("truss", "Truss", 6, 0.3, 0.3, "#c3c8d2") },
   { type: "truss-tower", label: "Truss tower", category: "truss", hint: "Vertical support tower", defaultZ: 0, defaults: box("truss-tower", "Tower", 0.3, 0.3, 7, "#c3c8d2") },
+  { type: "roof", label: "Stage roof", category: "truss", hint: "Ground-support roof: 4 columns, truss grid and canopy; lighting trusses hang from it on chain hoists", defaultZ: 0, defaults: box("roof", "Stage roof", 14, 10, 9, "#8d939e") },
+  { type: "stairs", label: "Stage stairs", category: "stage", hint: "Steps with handrails up to the deck: set its height to the deck height", defaultZ: 0, defaults: box("stairs", "Stairs", 1.2, 2.2, 1.2, "#2b2b35") },
+  { type: "barrier", label: "Crowd barrier", category: "stage", hint: "Front-of-stage barricade with a foot plate towards the crowd", defaultZ: 0, defaults: box("barrier", "Crowd barrier", 6, 1.1, 1.2, "#9ca3af") },
+  { type: "person-singer", label: "Singer", category: "people", hint: "Lead singer with a mic", defaultZ: 1.2, defaults: box("person-singer", "Singer", 0.6, 0.4, 1.8, "#e11d48") },
+  { type: "person-guitar", label: "Guitarist", category: "people", hint: "Guitar player", defaultZ: 1.2, defaults: box("person-guitar", "Guitarist", 0.6, 0.4, 1.8, "#334155") },
+  { type: "person-bass", label: "Bassist", category: "people", hint: "Bass player", defaultZ: 1.2, defaults: box("person-bass", "Bassist", 0.6, 0.4, 1.8, "#1e3a5f") },
+  { type: "person-drums", label: "Drummer", category: "people", hint: "Seated drummer: put behind the kit", defaultZ: 1.2, defaults: box("person-drums", "Drummer", 0.6, 0.4, 1.8, "#3f3f46") },
+  { type: "person-keys", label: "Keyboardist", category: "people", hint: "Stands behind a keyboard", defaultZ: 1.2, defaults: box("person-keys", "Keyboardist", 0.6, 0.4, 1.8, "#4c1d95") },
+  { type: "person-dj", label: "DJ", category: "people", hint: "DJ with headphones: put behind the booth", defaultZ: 1.2, defaults: box("person-dj", "DJ", 0.6, 0.4, 1.8, "#0f172a") },
+  { type: "person-dancer", label: "Dancer", category: "people", hint: "Dancer / hype person", defaultZ: 1.2, defaults: box("person-dancer", "Dancer", 0.6, 0.4, 1.8, "#f472b6") },
+  { type: "mic", label: "Vocal mic", category: "band", hint: "Microphone on a stand: 1 input on the desk", defaultZ: 1.2, defaults: box("mic", "Vocal mic", 0.4, 0.4, 1.6, "#2a2a30") },
+  { type: "drum-kit", label: "Drum kit", category: "band", hint: "Miked kit: kick, snare, toms, overheads (4 inputs)", defaultZ: 1.2, defaults: box("drum-kit", "Drum kit", 2, 1.6, 1.3, "#7f1d1d") },
+  { type: "guitar-amp", label: "Guitar amp", category: "band", hint: "Miked guitar amp: 1 input", defaultZ: 1.2, defaults: box("guitar-amp", "Guitar amp", 0.75, 0.3, 0.62, "#1a1a1d") },
+  { type: "bass-amp", label: "Bass amp", category: "band", hint: "Bass rig with DI out: 1 input", defaultZ: 1.2, defaults: box("bass-amp", "Bass amp", 0.6, 0.45, 1.1, "#17171a") },
+  { type: "keyboard", label: "Keyboard", category: "band", hint: "Stage piano / synth on a stand: 2 inputs (stereo)", defaultZ: 1.2, defaults: box("keyboard", "Keyboard", 1.3, 0.45, 1, "#1c1c22") },
+  { type: "monitor-wedge", label: "Monitor wedge", category: "band", hint: "Active stage monitor fed from the stagebox", defaultZ: 1.2, defaults: box("monitor-wedge", "Monitor", 0.6, 0.45, 0.35, "#18181c") },
   { type: "speaker", label: "Speaker", category: "audio", hint: "Cabinet / stage monitor", defaultZ: 1.2, defaults: box("speaker", "Speaker", 0.6, 0.5, 0.9, "#18181c") },
   { type: "line-array", label: "Line array", category: "audio", hint: "Flown PA system", defaultZ: 4, defaults: box("line-array", "Line array", 1.2, 0.6, 2.8, "#18181c") },
   { type: "sub", label: "Subwoofer", category: "audio", hint: "Ground-stacked sub", defaultZ: 0, defaults: box("sub", "Subwoofer", 1.2, 0.9, 0.6, "#141417") },
@@ -128,6 +146,46 @@ export const CATALOG: CatalogItem[] = [
     hint: "Flame burst",
     defaultZ: 1.2,
     defaults: { ...box("flame", "Flame projector", 0.35, 0.35, 0.3, "#2c2622"), sfx: sfx("flame", "#ff8a1f", 0.9, 0.85) },
+  },
+  {
+    type: "waterfall",
+    label: "Spark waterfall",
+    category: "effects",
+    hint: "Cold-spark curtain hung under a truss: golden rain falls the whole width",
+    defaultZ: 6,
+    defaults: { ...box("waterfall", "Spark waterfall", 4, 0.2, 0.15, "#2a2a30"), sfx: sfx("waterfall", "#ffd27a", 4, 0.8) },
+  },
+  {
+    type: "streamer",
+    label: "Streamer cannon",
+    category: "effects",
+    hint: "Shoots long paper streamers over the crowd",
+    defaultZ: 1.2,
+    defaults: { ...box("streamer", "Streamer cannon", 0.35, 0.35, 0.6, "#2a2a33"), sfx: { ...sfx("streamer", "multi", 1, 0.9), angle: 0 } },
+  },
+  {
+    type: "bubble",
+    label: "Bubble machine",
+    category: "effects",
+    hint: "Soap bubbles drifting out over the front rows",
+    defaultZ: 1.2,
+    defaults: { ...box("bubble", "Bubble machine", 0.45, 0.35, 0.35, "#26262e"), sfx: sfx("bubble", "#e0f2fe", 6, 0.7) },
+  },
+  {
+    type: "snow",
+    label: "Snow machine",
+    category: "effects",
+    hint: "Hung under a truss: artificial snow falls slowly",
+    defaultZ: 6,
+    defaults: { ...box("snow", "Snow machine", 0.7, 0.4, 0.35, "#26262e"), sfx: sfx("snow", "#ffffff", 8, 0.7) },
+  },
+  {
+    type: "pyro",
+    label: "Pyro airburst",
+    category: "effects",
+    hint: "Firework mine: a comet shoots up and bursts high above the stage (outdoor stages)",
+    defaultZ: 1.2,
+    defaults: { ...box("pyro", "Pyro airburst", 0.3, 0.3, 0.4, "#2c2622"), sfx: sfx("pyro", "#ffcf5a", 0.4, 0.9) },
   },
   {
     type: "led-arch",
@@ -250,6 +308,64 @@ export const CATALOG: CatalogItem[] = [
     defaults: box("led-processor", "LED processor", 0.48, 0.4, 0.1, "#141a2a"),
   },
 ];
+
+/**
+ * Made-up makes and models for every piece of gear (people have none). They become the gear's
+ * default name and show in the library, so a rig reads like a real equipment list.
+ */
+export const BRAND: Partial<Record<ItemType, string>> = {
+  stage: "Deckline SD-2",
+  riser: "Deckline Riser 40",
+  booth: "Decka Booth Pro",
+  truss: "Trusstek QX30",
+  "truss-tower": "Trusstek Tower T30",
+  roof: "Rigmaster Roof R-14",
+  stairs: "Deckline Steps",
+  barrier: "Holdline Barrier",
+  mic: "Vocalis V58",
+  "drum-kit": "Drumforge Session 5",
+  "guitar-amp": "Ampleton 2x12",
+  "bass-amp": "Ampleton Bass 410",
+  keyboard: "Keyra Stage 88",
+  "monitor-wedge": "Sonaris Wedge 12",
+  speaker: "Sonaris Point 12",
+  "line-array": "Arcline AL-10",
+  sub: "Basswerk SB-218",
+  ledwall: "Pixelon P3.9",
+  "moving-head": "Lumivox Spot 450",
+  spot: "Prismatek Profile 750",
+  wash: "Halcyra Wash 19",
+  par: "Ferrolux PAR 18",
+  ledbar: "Stratalite Batten 1m",
+  confetti: "Confetto Cannon",
+  co2: "Cryojet CO2",
+  fog: "Fumara Haze 1500",
+  spark: "Pyrion Cold Spark",
+  flame: "Pyrion Flame F1",
+  waterfall: "Pyrion Spark Rail",
+  streamer: "Confetto Streamer",
+  bubble: "Fumara Bubble 2",
+  snow: "Fumara Snow 3",
+  pyro: "Pyrion Mortar",
+  "led-arch": "Pixelon Arch",
+  "led-ring": "Pixelon Ring",
+  "led-pillar": "Pixelon Pillar",
+  laser: "Novabeam RGB 5W",
+  "power-distro": "Volta Distro 63A",
+  "light-console": "Luxor Command",
+  "dmx-node": "Netra Node 4",
+  stagebox: "Mixon Stagebox 32",
+  "audio-console": "Mixon M48",
+  "amp-rack": "Basswerk Amp Rack",
+  "media-server": "Pixelon Media 4K",
+  "led-processor": "Pixelon Core",
+};
+for (const c of CATALOG) {
+  const b = BRAND[c.type];
+  if (!b) continue;
+  c.defaults.name = b;
+  c.hint = `${b} · ${c.hint}`;
+}
 
 export const CATALOG_BY_TYPE = Object.fromEntries(CATALOG.map((c) => [c.type, c])) as Record<ItemType, CatalogItem>;
 

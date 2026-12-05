@@ -12,11 +12,15 @@ const SETTINGS_KEY = "stage-builder:sfx-audio";
 class SfxAudio {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
+  /** Shared hall reverb: every effect sends a little into it, so it sounds like a venue. */
+  private verb: GainNode | null = null;
   private noise: AudioBuffer | null = null;
   private voices: { stop: (t?: number) => void; end: number }[] = [];
   private fog: { src: AudioBufferSourceNode; gain: GainNode; pan: StereoPannerNode } | null = null;
   volume = 0.6;
   muted = false;
+  /** Sound desk channel gain (fader × mute × master), on top of the user volume. */
+  mix = 1;
   private listeners = new Set<() => void>();
 
   constructor() {
@@ -48,8 +52,19 @@ class SfxAudio {
 
   setVolume(v: number) {
     this.volume = Math.max(0, Math.min(1, v));
-    if (this.master && this.ctx) this.master.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime, 0.05);
+    this.applyGain();
     this.save();
+  }
+
+  /** Sound desk: SFX channel gain 0..1. */
+  setMix(k: number) {
+    if (Math.abs(k - this.mix) < 1e-3) return;
+    this.mix = Math.max(0, Math.min(1.5, k));
+    this.applyGain();
+  }
+
+  private applyGain() {
+    if (this.master && this.ctx) this.master.gain.setTargetAtTime(this.muted ? 0 : this.volume * this.mix, this.ctx.currentTime, 0.05);
   }
 
   setMuted(m: boolean) {
@@ -63,12 +78,24 @@ class SfxAudio {
       try {
         this.ctx = new AudioContext();
         this.master = this.ctx.createGain();
-        this.master.gain.value = this.muted ? 0 : this.volume;
+        this.master.gain.value = this.muted ? 0 : this.volume * this.mix;
         // soft limiter so several effects at once do not distort
         const comp = this.ctx.createDynamicsCompressor();
         comp.threshold.value = -14;
         comp.ratio.value = 8;
         this.master.connect(comp).connect(this.ctx.destination);
+        // synthetic hall: 2.2 s of decaying stereo noise as the impulse response
+        const rate = this.ctx.sampleRate;
+        const ir = this.ctx.createBuffer(2, Math.round(rate * 2.2), rate);
+        for (let ch = 0; ch < 2; ch++) {
+          const d = ir.getChannelData(ch);
+          for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3.2) * (i < rate * 0.012 ? i / (rate * 0.012) : 1);
+        }
+        const conv = this.ctx.createConvolver();
+        conv.buffer = ir;
+        this.verb = this.ctx.createGain();
+        this.verb.gain.value = 0.32;
+        this.verb.connect(conv).connect(this.master);
         const len = this.ctx.sampleRate * 2;
         this.noise = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
         const d = this.noise.getChannelData(0);
@@ -126,7 +153,17 @@ class SfxAudio {
     const out = ctx.createStereoPanner();
     out.pan.value = Math.max(-1, Math.min(1, pan));
     out.connect(this.master);
+    if (this.verb) out.connect(this.verb);
     const p = 0.4 + power * 0.6;
+    // the newer machines borrow the sound of their closest relative
+    if (kind === "bubble" || kind === "snow") return;
+    if (kind === "waterfall") kind = "spark";
+    if (kind === "streamer") kind = "confetti";
+    if (kind === "pyro") {
+      // launch thump now, the burst's crackle when the shell opens
+      setTimeout(() => this.play("spark", 1.4, power, pan), 1050);
+      kind = "confetti";
+    }
 
     switch (kind) {
       case "co2": {
@@ -145,26 +182,44 @@ class SfxAudio {
         g.gain.setValueAtTime(0.8 * p, t + d * 0.8);
         g.gain.exponentialRampToValueAtTime(0.001, t + d + 0.5);
         n.connect(hp).connect(bp).connect(g).connect(out);
+        // the body of the jet: band of low noise under the hiss
+        const body = this.noiseSrc(ctx);
+        const lp = ctx.createBiquadFilter();
+        lp.type = "lowpass";
+        lp.frequency.value = 260;
+        const bg = ctx.createGain();
+        bg.gain.setValueAtTime(0, t);
+        bg.gain.linearRampToValueAtTime(0.7 * p, t + 0.03);
+        bg.gain.exponentialRampToValueAtTime(0.001, t + d + 0.3);
+        body.connect(lp).connect(bg).connect(out);
         n.start(t);
+        body.start(t);
         n.stop(t + d + 0.6);
-        this.voice(t + d + 0.6, [n]);
+        body.stop(t + d + 0.4);
+        this.voice(t + d + 0.6, [n, body]);
         break;
       }
       case "confetti": {
         // pop
         const o = ctx.createOscillator();
         o.type = "sine";
-        o.frequency.setValueAtTime(160, t);
-        o.frequency.exponentialRampToValueAtTime(40, t + 0.25);
+        // the cannon's air blast: a deep thump that drops fast
+        o.frequency.setValueAtTime(120, t);
+        o.frequency.exponentialRampToValueAtTime(32, t + 0.3);
         const og = ctx.createGain();
-        og.gain.setValueAtTime(1.0 * p, t);
-        og.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+        og.gain.setValueAtTime(0.0001, t);
+        og.gain.exponentialRampToValueAtTime(1.2 * p, t + 0.008);
+        og.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
         o.connect(og).connect(out);
         const click = this.noiseSrc(ctx);
+        const clp = ctx.createBiquadFilter();
+        clp.type = "lowpass";
+        clp.frequency.setValueAtTime(6000, t);
+        clp.frequency.exponentialRampToValueAtTime(500, t + 0.12);
         const cg = ctx.createGain();
-        cg.gain.setValueAtTime(0.8 * p, t);
-        cg.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
-        click.connect(cg).connect(out);
+        cg.gain.setValueAtTime(0.9 * p, t);
+        cg.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+        click.connect(clp).connect(cg).connect(out);
         // paper rustle
         const rustle = this.noiseSrc(ctx);
         const bp = ctx.createBiquadFilter();
@@ -183,8 +238,8 @@ class SfxAudio {
         lfo.connect(lg).connect(rg.gain);
         rustle.connect(bp).connect(rg).connect(out);
         for (const s of [o, click, rustle, lfo]) s.start(t);
-        o.stop(t + 0.4);
-        click.stop(t + 0.1);
+        o.stop(t + 0.5);
+        click.stop(t + 0.16);
         rustle.stop(t + 3.6);
         lfo.stop(t + 3.6);
         this.voice(t + 3.6, [o, click, rustle, lfo]);
