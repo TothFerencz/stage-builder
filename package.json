@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "rm -rf .next && node scripts/size-guard.mjs && next dev",
-    "build": "next build && rm -rf .next && node scripts/size-guard.mjs",
+    "build": "next build && node scripts/size-guard.mjs",
     "start": "next start",
     "lint": "eslint",
     "clean": "rm -rf .next out tsconfig.tsbuildinfo",

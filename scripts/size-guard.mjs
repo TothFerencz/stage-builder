@@ -11,7 +11,8 @@ const size = (p) => {
   return readdirSync(p).reduce((n, f) => n + size(join(p, f)), 0);
 };
 let total = size(ROOT);
-if (total > LIMIT) {
+// On CI / Vercel the build output in .next must survive: never delete it there.
+if (total > LIMIT && !process.env.VERCEL && !process.env.CI) {
   for (const d of [".next", "out"]) rmSync(join(ROOT, d), { recursive: true, force: true });
   total = size(ROOT);
 }
