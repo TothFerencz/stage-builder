@@ -193,17 +193,3 @@ input[type="number"]::-webkit-inner-spin-button {
     cursor: not-allowed;
   }
 }
-
-
-/* LED content previews on the video console touchscreen */
-@keyframes ledSlide { from { transform: translateX(0); } to { transform: translateX(-50%); } }
-.led-still, .led-still * { animation-play-state: paused !important; }
-:hover > .led-still, :hover > .led-still * { animation-play-state: running !important; }
-@keyframes ledPulse { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
-@keyframes ledScan { from { transform: translateX(-100%); } to { transform: translateX(400%); } }
-@keyframes ledSpin { to { transform: rotate(360deg); } }
-@keyframes ledBars { 0%, 100% { transform: scaleY(0.25); } 50% { transform: scaleY(1); } }
-@keyframes ledTwinkle { 0%, 100% { opacity: 0.15; } 50% { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) {
-  .led-anim, .led-anim * { animation: none !important; }
-}

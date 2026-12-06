@@ -1,94 +1,73 @@
 "use client";
 
-import { Boxes, Cable, ChevronsRight, Clapperboard, Flame, Headphones, MousePointerClick, PanelRight, Plug, Sun, Tv, MonitorPlay } from "lucide-react";
+import { ArrowLeft, ArrowRight, Boxes, Cable, Flame, Hammer, MousePointerClick, PanelLeft, PanelRight, SlidersVertical, Sun, Tv, X } from "lucide-react";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { rendererRef } from "@/canvas/rendererRef";
 import { useShortcuts } from "@/hooks/useShortcuts";
 import { engine } from "@/lib/engine";
-import ConfirmModal from "./overlays/ConfirmModal";
-import { okToReplace } from "./header/ProjectMenu";
 import { tr, useT } from "@/lib/i18n";
 import { monitor } from "@/lib/monitor";
 import { type Act, type Preset, PRESETS } from "@/lib/presets";
 import { resolvePreset } from "@/lib/presets/overrides";
-import type { WorkMode } from "@/lib/shortcuts";
-import { MixerSync } from "@/lib/stageChannels";
+import { type Step, STEPS, stepMode } from "@/lib/shortcuts";
 import { sfxAudio } from "@/lib/sfxAudio";
-import type { ViewMode } from "@/lib/types";
 import { DEFAULT_FX, startAutosave, useStage } from "@/store/useStage";
 import ErrorBoundary from "./ErrorBoundary";
 import Header from "./header/Header";
+import { okToReplace } from "./header/ProjectMenu";
+import { lazyPart } from "./Loading";
+import ConfirmModal from "./overlays/ConfirmModal";
 import { tutorialSeen } from "./overlays/tutorialSeen";
-import CueDeck from "./panels/CueDeck";
 import Inspector from "./panels/Inspector";
 import LightDesk from "./panels/LightDesk";
 import PresetPanel from "./panels/PresetPanel";
 import SfxPanel from "./panels/SfxPanel";
 import VideoPanel from "./panels/VideoPanel";
 import SelectionInfo from "./SelectionInfo";
-import HoldHud from "./viewport/HoldHud";
-import MusicSource, { useVideo } from "./sound/MusicSource";
-import SoundDesk from "./sound/SoundDesk";
-import YouTubeDock from "./sound/YouTubeDock";
-import PlayBox from "./viewport/PlayBox";
+import CueColumn from "./show/CueColumn";
+import StagePicker from "./steps/StagePicker";
 import StoreDrawer from "./store/StoreDrawer";
 import TooltipLayer from "./TooltipLayer";
 import { cx, TOOL, TOOL_OFF, TOOL_ON } from "./ui";
 import Viewport, { ViewTools } from "./viewport/Viewport";
-import { lazyPart } from "./Loading";
 
 // loaded the first time they are opened
-const ConsoleDock = lazyPart("Loading the consoles…", () => import("./console/ConsoleDock"));
+const Desk = lazyPart("Loading the desk…", () => import("./desk/Desk"));
 const HelpModal = lazyPart("Loading help…", () => import("./overlays/HelpModal"), true);
-const StagesModal = lazyPart("Loading stages…", () => import("./overlays/StagesModal"), true);
 const Tutorial = lazyPart("Loading the tour…", () => import("./overlays/Tutorial"), true);
-const Guide = lazyPart("Loading the guide…", () => import("./overlays/Guide"));
 const DmxPanel = lazyPart("Loading DMX…", () => import("./panels/DmxPanel"));
 const PatchPanel = lazyPart("Loading the cable plan…", () => import("./panels/PatchPanel"));
 
-type Tab = "item" | "fx" | "cues" | "sfx" | "video" | "dmx" | "cables" | "sound";
-
-const TABS: Record<Tab, { label: string; icon: React.ReactNode }> = {
-  item: { label: "Selection", icon: <MousePointerClick /> },
-  fx: { label: "Lights", icon: <Sun /> },
-  cues: { label: "Cues", icon: <Clapperboard /> },
-  sfx: { label: "Effects", icon: <Flame /> },
-  video: { label: "LED", icon: <Tv /> },
-  dmx: { label: "DMX", icon: <Cable /> },
-  cables: { label: "Cables", icon: <Plug /> },
-  sound: { label: "Sound", icon: <Headphones /> },
-};
-
-/** Show mode tabs: the main ones in constant use, the others in a smaller "More" row. */
-/** Show mode, one tab per department as on a real show (lights, LED, sound, effects), then the cues. */
-const SHOW_TABS: { main: Tab[]; more: Tab[] } = { main: ["fx", "video", "sound", "sfx", "cues", "item"], more: ["dmx"] };
-
-/** Side panel tabs per work mode, in workflow order. */
-function modeTabs(mode: WorkMode): { main: Tab[]; more: Tab[] } {
-  if (mode === "build") return { main: ["item"], more: [] };
-  if (mode === "cables") return { main: ["cables"], more: [] };
-  return SHOW_TABS;
-}
+/** Department tabs of the Lights and Show steps. */
+type Dept = "fx" | "video" | "sfx" | "dmx";
+const DEPTS: { id: Dept; label: string; icon: React.ReactNode }[] = [
+  { id: "fx", label: "Lights", icon: <Sun /> },
+  { id: "video", label: "LED", icon: <Tv /> },
+  { id: "sfx", label: "Effects", icon: <Flame /> },
+  { id: "dmx", label: "DMX", icon: <Cable /> },
+];
 
 // layout preferences, remembered across reloads
-const UI_KEY = "stage-builder:ui2";
+const UI_KEY = "stage-builder:ui4";
 interface UiPrefs {
-  side: boolean;
-  library: boolean;
-  mode: "build" | "show";
-  showTab: Tab;
+  step: Step;
+  dept: Dept;
+  cables: boolean;
+  left: boolean;
+  right: boolean;
 }
-const UI_DEFAULT: UiPrefs = { side: true, library: false, mode: "build", showTab: "fx" };
+const UI_DEFAULT: UiPrefs = { step: "build", dept: "fx", cables: false, left: true, right: true };
 function loadUi(): UiPrefs {
   try {
-    return { ...UI_DEFAULT, ...JSON.parse(localStorage.getItem(UI_KEY) || "{}") };
+    const u: UiPrefs = { ...UI_DEFAULT, ...JSON.parse(localStorage.getItem(UI_KEY) || "{}") };
+    return DEPTS.some((d) => d.id === u.dept) ? u : { ...u, dept: "fx" };
   } catch {
     return UI_DEFAULT;
   }
 }
 
-/** Wide screens dock the library and the side panel; narrow ones show them as drawers. */
+/** Wide screens dock both columns; narrow ones show them as drawers over the stage. */
 function useWide() {
   return useSyncExternalStore(
     (cb) => {
@@ -101,113 +80,89 @@ function useWide() {
   );
 }
 
-function PanelContent({ tab }: { tab: Tab }) {
+function DeptContent({ dept }: { dept: Dept }) {
   return (
     <ErrorBoundary label="Panel" compact>
-      {tab === "item" && <Inspector />}
-      {tab === "fx" && (
+      {dept === "fx" && (
         <>
           <LightDesk />
           <PresetPanel />
         </>
       )}
-      {tab === "cues" && (
-        <>
-          <CueDeck />
-        </>
-      )}
-      {tab === "sfx" && <SfxPanel />}
-      {tab === "video" && <VideoPanel />}
-      {tab === "dmx" && <DmxPanel />}
-      {tab === "cables" && <PatchPanel />}
-      {tab === "sound" && (
-        <>
-          <div className="p-2.5">
-            <MusicSource compact />
-          </div>
-          <SoundDesk />
-        </>
-      )}
+      {dept === "video" && <VideoPanel />}
+      {dept === "sfx" && <SfxPanel />}
+      {dept === "dmx" && <DmxPanel />}
     </ErrorBoundary>
   );
 }
 
-/** Side panel: the tabs of the current mode on top (labelled, two rows at most), content below. */
-function SidePanel({ mode, tab, pick, collapse }: { mode: WorkMode; tab: Tab; pick: (t: Tab) => void; collapse: () => void }) {
+/** Department tabs: one row, icon over label. */
+function DeptTabs({ dept, pick }: { dept: Dept; pick: (d: Dept) => void }) {
   const t = useT();
-  const { main, more } = modeTabs(mode);
-  const tabs = [...main, ...more];
-  const selectedCount = useStage((s) => s.selected.length);
-  const title = mode === "build" ? t("Selected item") : mode === "cables" ? t("Cable plan") : null;
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div className="flex shrink-0 items-start gap-1 border-b border-white/[0.08] p-1.5">
-        {tabs.length > 1 ? (
-          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-            {/* the three tabs used all the time */}
-            <div className="grid gap-1 rounded-xl bg-black/25 p-1" style={{ gridTemplateColumns: `repeat(${Math.min(3, main.length)}, minmax(0, 1fr))` }}>
-              {main.map((id) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => pick(id)}
-                  className={cx(
-                    "relative flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1.5 text-[11.5px] font-semibold leading-tight transition-colors [&>svg]:h-4 [&>svg]:w-4",
-                    tab === id ? "bg-brand-400 text-zinc-950" : "text-zinc-300 hover:bg-white/[0.06] hover:text-white",
-                  )}
-                >
-                  {TABS[id].icon}
-                  <span className="max-w-full break-words text-center">{t(TABS[id].label)}</span>
-                  {mode === "show" && id !== "item" && (
-                    <span className={cx("absolute left-1.5 top-1 text-[9.5px] font-bold", tab === id ? "text-zinc-900/60" : "text-zinc-600")}>{main.indexOf(id) + 1}</span>
-                  )}
-                  {id === "item" && selectedCount > 0 && (
-                    <span className="absolute right-1 top-1 rounded-full bg-zinc-950/80 px-1 text-[9px] font-bold leading-[14px] text-brand-200">{selectedCount}</span>
-                  )}
-                </button>
-              ))}
-            </div>
-            {/* the rest: smaller, one row */}
-            <div className="flex flex-wrap items-center gap-1 px-0.5">
-              {more.length > 0 && <span className="mr-0.5 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-zinc-500">{t("More")}</span>}
-              {more.map((id) => (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => pick(id)}
-                    className={cx(
-                      "flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11.5px] font-medium [&>svg]:h-3.5 [&>svg]:w-3.5",
-                      tab === id ? "bg-white/15 text-white" : "text-zinc-400 hover:bg-white/[0.06] hover:text-white",
-                    )}
-                  >
-                    {TABS[id].icon}
-                    {t(TABS[id].label)}
-                  </button>
-                ))}
-            </div>
-          </div>
-        ) : (
-          <div className="flex h-8 flex-1 items-center gap-2 pl-2 text-[13px] font-semibold text-white [&>svg]:h-4 [&>svg]:w-4 [&>svg]:text-brand-300">
-            {TABS[tabs[0]].icon}
-            {title}
-          </div>
-        )}
+    <div className="mx-3 mb-2 grid grid-cols-4 gap-0.5 rounded-xl bg-black/30 p-0.5">
+      {DEPTS.map((d) => (
         <button
+          key={d.id}
           type="button"
-          onClick={collapse}
-          title={t("Hide the panel")}
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-zinc-400 hover:bg-white/[0.06] hover:text-white"
+          onClick={() => pick(d.id)}
+          className={cx(
+            "flex min-w-0 flex-col items-center gap-0.5 rounded-lg py-1.5 text-[10.5px] font-semibold leading-none transition-colors [&>svg]:h-4 [&>svg]:w-4",
+            dept === d.id ? "bg-white/[0.12] text-white" : "text-zinc-500 hover:bg-white/[0.05] hover:text-zinc-200",
+          )}
         >
-          <ChevronsRight className="h-4 w-4" />
+          {d.icon}
+          <span className="max-w-full truncate">{t(d.label)}</span>
         </button>
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <PanelContent tab={tab} />
-      </div>
+      ))}
     </div>
   );
 }
 
+/** Build step, nothing selected: what to do next. */
+function BuildHint() {
+  const t = useT();
+  const count = useStage((s) => s.objects.length);
+  return (
+    <div className="space-y-3 px-4 py-6 text-center">
+      <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl bg-white/[0.05] text-zinc-400">
+        <MousePointerClick className="h-5 w-5" />
+      </span>
+      <div className="text-[14px] font-semibold text-white">{t("Nothing selected")}</div>
+      <p className="text-[12px] leading-5 text-zinc-400">
+        {t("Click an item on the stage to change its size, colour and position here. Drag it to move it. Hold Shift to select more.")}
+      </p>
+      <p className="text-[11.5px] text-zinc-600">{t("{n} items on the stage", { n: count })}</p>
+    </div>
+  );
+}
+
+/** A side column: title + step tip on top, the content below. */
+function Column({ side, title, tip, onClose, children, wide, tour }: { side: "left" | "right"; title: React.ReactNode; tip?: string; onClose: () => void; children: React.ReactNode; wide: boolean; tour?: string }) {
+  const t = useT();
+  return (
+    <aside
+      data-tour={tour}
+      className={cx(
+        "flex min-h-0 flex-col overflow-hidden bg-[#17181c]",
+        wide
+          ? cx("shrink-0", side === "left" ? "w-[300px] border-r" : "w-[340px] border-l", "border-white/[0.07]")
+          : cx("fixed inset-y-0 z-50 w-[min(360px,calc(100vw-2rem))] shadow-2xl shadow-black", side === "left" ? "left-0" : "right-0"),
+      )}
+    >
+      <div className="flex shrink-0 items-start gap-2 px-4 pb-2 pt-3.5">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2 text-[14px] font-semibold text-white [&>svg]:h-4 [&>svg]:w-4 [&>svg]:text-brand-300">{title}</div>
+          {tip && <p className="mt-1 text-[11.5px] leading-[1.45] text-zinc-500">{t(tip)}</p>}
+        </div>
+        <button type="button" onClick={onClose} title={t("Hide")} className="-mr-1.5 rounded-lg p-1.5 text-zinc-500 hover:bg-white/[0.06] hover:text-white">
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+      {children}
+    </aside>
+  );
+}
 
 export default function Editor() {
   // read the query through Next: on client navigation window.location is not updated yet when we mount
@@ -215,24 +170,24 @@ export default function Editor() {
   const t = useT();
   const wide = useWide();
   const [toast, setToast] = useState<string | null>(null);
-  // /app?preset=<id> (presets page, landing page venue links) opens that venue
+  // /app?preset=<id> (landing page venue links) opens that venue
   const [linked] = useState(() => {
     const id = params.get("preset");
     return id ? PRESETS.find((p) => p.id === id) : undefined;
   });
   // /app?new=1: blank stage
   const [blank] = useState(() => params.get("new") === "1");
-  // very first visit (nothing saved, nothing linked): pick a stage first
+  // very first visit (nothing saved, nothing linked): start at step 1
   const [firstRun] = useState(() => !startAutosave() && !linked && !blank);
   const [help, setHelp] = useState(false);
-  const [guide, setGuide] = useState(blank);
   const [tour, setTour] = useState(() => !firstRun && !tutorialSeen());
   const [ui, setUi] = useState<UiPrefs>(() => {
     const u = loadUi();
-    // deep links into the show (?console=1, ?show=<id>) open the Light show mode
-    if (params.get("preset") && params.get("show")) return { ...u, mode: "show", showTab: "cues" };
-    if (params.get("preset") && params.get("console") === "1") return { ...u, mode: "show" };
-    return u;
+    if (firstRun) return { ...u, step: "stage" };
+    if (blank) return { ...u, step: "build" };
+    // deep links into the show (?show=<id>, ?console=1)
+    if (linked && (params.get("show") || params.get("console") === "1")) return { ...u, step: "show" };
+    return u.step === "stage" ? { ...u, step: "build" } : u;
   });
   const patchUi = (p: Partial<UiPrefs>) =>
     setUi((u) => {
@@ -240,54 +195,53 @@ export default function Editor() {
       localStorage.setItem(UI_KEY, JSON.stringify(next));
       return next;
     });
-  // narrow screens: side panel / library are drawers
-  const [panelOpen, setPanelOpen] = useState(false);
-  const [libOpen, setLibOpen] = useState(false);
+  // narrow screens: the columns are drawers, closed by default
+  const [drawer, setDrawer] = useState<"left" | "right" | null>(null);
   const consoleMode = useStage((s) => s.consoleMode);
-  const videoId = useVideo((s) => s.videoId);
-  const videoShown = useVideo((s) => s.shown);
-  const setVideoShown = useVideo((s) => s.setShown);
   const walk = useStage((s) => s.walk);
-  const walkEdit = useStage((s) => s.walkEdit);
   const view = useStage((s) => s.view);
+  const selectedCount = useStage((s) => s.selected.length);
 
-  // the work mode: the cable plan is its own mode, otherwise the remembered build / show choice
-  const mode: WorkMode = view === "plan" ? "cables" : ui.mode;
-  const [lastView, setLastView] = useState<ViewMode>(view === "plan" ? "front" : view);
+  const step = ui.step;
+  const cables = step === "build" && ui.cables;
+  const mode = stepMode(step, cables);
+  const at = STEPS.findIndex((x) => x.id === step);
+  const info = STEPS[at];
+
+  const [lastView, setLastView] = useState(view === "plan" ? "front" : view);
   if (view !== "plan" && view !== lastView) setLastView(view);
-  const setMode = (m: WorkMode) => {
+
+  const setStep = (next: Step, opts: { cables?: boolean } = {}) => {
     const s = useStage.getState();
-    if (m === "cables") {
+    const nextCables = next === "build" && (opts.cables ?? ui.cables);
+    if (nextCables) {
       s.setWalk(false);
       s.setConsoleMode(false);
       s.setView("plan");
-      return;
-    }
-    if (view === "plan") s.setView(lastView);
-    if (m === "build") s.setConsoleMode(false);
-    // building wants the work light, the show wants the dark (N toggles it any time)
-    if (m !== ui.mode) s.setWorkLight(m === "build");
-    patchUi({ mode: m });
+    } else if (view === "plan") s.setView(lastView);
+    if (next === "build" || next === "stage") s.setConsoleMode(false);
+    // building wants the work light, lights and show want the dark (N toggles it any time)
+    const building = next === "build" || next === "stage";
+    if (building !== (step === "build" || step === "stage")) s.setWorkLight(building);
+    setDrawer(null);
+    patchUi({ step: next, cables: nextCables });
   };
-  const tab: Tab =
-    mode === "build" ? "item" : mode === "cables" ? "cables" : [...SHOW_TABS.main, ...SHOW_TABS.more].includes(ui.showTab) ? ui.showTab : SHOW_TABS.main[0];
+  const nextStep = (dir: 1 | -1) => {
+    const i = Math.min(STEPS.length - 1, Math.max(0, at + dir));
+    if (i !== at) setStep(STEPS[i].id);
+  };
 
-  // stage picker modal: opens by itself on the very first visit
-  const [stages, setStages] = useState(firstRun);
-  const closeStages = () => {
-    setStages(false);
-    if (firstRun && !tutorialSeen()) setTour(true);
-  };
   const notify = (msg: string) => {
     setToast(msg);
     window.setTimeout(() => setToast((x) => (x === msg ? null : x)), 2600);
   };
-  const loadedMsg = (name: string) => tr("{name} loaded · {n} cues on keys · switch to Light show to play them", { name, n: useStage.getState().cues.length });
+  const loadedMsg = (name: string) => tr("{name} loaded · next: build or change it", { name });
   const pickStage = async (p: Preset, act?: Act) => {
     if (!(await okToReplace(tr(p.name)))) return;
     engine.particles.clear();
     useStage.getState().loadProject(resolvePreset(p, act));
-    closeStages();
+    setStep("build", { cables: false });
+    if (!tutorialSeen()) setTour(true);
     notify(loadedMsg(tr(p.name)));
     setTimeout(() => rendererRef.current?.fitAll(), 150);
   };
@@ -295,36 +249,33 @@ export default function Editor() {
     if (!(await okToReplace(tr("Empty project")))) return;
     engine.particles.clear();
     useStage.getState().loadProject({ app: "stage-builder", version: 2, name: "New stage", objects: [], fx: DEFAULT_FX, cues: [] });
-    closeStages();
-    setMode("build");
-    setGuide(true);
+    setStep("build", { cables: false });
+    patchUi({ left: true });
   };
 
   const toggleLibrary = () => {
-    if (mode !== "build") setMode("build");
-    if (wide) patchUi({ library: mode !== "build" ? true : !ui.library });
-    else setLibOpen((v) => !v);
+    if (step !== "build" || cables) setStep("build", { cables: false });
+    if (wide) patchUi({ left: step === "build" && !cables ? !ui.left : true });
+    else setDrawer((d) => (d === "left" ? null : "left"));
   };
 
   useShortcuts({
     notify,
     mode,
-    setMode,
+    nextStep,
     closeOverlays: () => {
       setHelp(false);
-      setLibOpen(false);
-      setPanelOpen(false);
+      setDrawer(null);
     },
     toggleHelp: () => setHelp((v) => !v),
     toggleLibrary,
   });
 
-  const rootRef = useRef<HTMLDivElement>(null);
-
-  // Walk edit temporarily enables the same object tools while the first-person camera is paused.
+  // gear can be picked and moved on the stage only while building (or in walk edit)
+  const walkEdit = useStage((s) => s.walkEdit);
   useEffect(() => {
-    useStage.getState().setBuildMode(mode === "build" || useStage.getState().walkEdit);
-  }, [mode, walk, walkEdit]);
+    useStage.getState().setBuildMode(mode === "build" && step === "build" || useStage.getState().walkEdit);
+  }, [mode, step, walk, walkEdit]);
 
   useEffect(() => {
     if (blank) {
@@ -334,9 +285,8 @@ export default function Editor() {
     } else if (linked) {
       engine.particles.clear();
       useStage.getState().loadProject(resolvePreset(linked));
-      // optional view / console deep link (?view=3d&console=1)
       const v = params.get("view");
-      if (v === "front" || v === "top" || v === "3d" || v === "plan") useStage.getState().setView(v);
+      if (v === "front" || v === "top" || v === "3d") useStage.getState().setView(v);
       if (params.get("console") === "1") useStage.getState().setConsoleMode(true);
       const show = params.get("show");
       if (show) setTimeout(() => engine.startShow(show), 200);
@@ -344,6 +294,9 @@ export default function Editor() {
       const msg = loadedMsg(tr(linked.name));
       setTimeout(() => notify(msg), 400);
     }
+    // a reload in the cable plan: the plan view comes back with the step
+    if (ui.cables && ui.step === "build") useStage.getState().setView("plan");
+    else if (useStage.getState().view === "plan") useStage.getState().setView("front");
     setTimeout(() => rendererRef.current?.fitAll(), 300);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -360,133 +313,172 @@ export default function Editor() {
     };
   }, []);
 
-  // switching console mode or panels resizes the view: refit the camera
+  // the open desk is a big live DOM: the stage behind it runs at 60 fps at most; refit the camera
   useEffect(() => {
-    // the open desk is a big live DOM: the stage behind it runs at 60 fps at most
     monitor.consoleOpen = consoleMode;
     const id = setTimeout(() => rendererRef.current?.fitAll(), 120);
     return () => clearTimeout(id);
   }, [consoleMode]);
 
-  const pickTab = (x: Tab) => {
-    if (mode === "show") patchUi({ showTab: x, side: true });
-    if (!wide) setPanelOpen(true);
-  };
+  // columns: what each step shows on the left and on the right
+  const hasLeft = (step === "build" && !cables) || step === "show";
+  const leftOpen = hasLeft && !walk && (wide ? ui.left : drawer === "left");
+  // an open console takes the place of the right panel (the same controls, on the desk)
+  const rightOpen = !walk && !consoleMode && (wide ? ui.right : drawer === "right");
+  const openSide = (side: "left" | "right") => (wide ? patchUi(side === "left" ? { left: true } : { right: true }) : setDrawer(side));
+  const closeSide = (side: "left" | "right") => (wide ? patchUi(side === "left" ? { left: false } : { right: false }) : setDrawer(null));
 
-  const libraryVisible = mode === "build" && !walk && !consoleMode && (wide ? ui.library : libOpen);
-  const selectedCount = useStage((s) => s.selected.length);
-  // build mode: the selection panel only takes space while something is selected
-  const panelVisible = mode === "build" && selectedCount === 0 ? false : wide ? ui.side : panelOpen;
+  // the stage view changes size when a step opens or closes a column: frame the stage again
+  useEffect(() => {
+    const id = setTimeout(() => rendererRef.current?.fitAll(), 160);
+    return () => clearTimeout(id);
+  }, [step, cables, leftOpen, rightOpen, wide]);
+
+  const rightTitle =
+    step === "stage" ? (
+      <>{t(info.title)}</>
+    ) : step === "build" ? (
+      cables ? (
+        <>
+          <Cable />
+          {t("Cable plan")}
+        </>
+      ) : (
+        <>
+          <MousePointerClick />
+          {selectedCount ? t("Selected · {n}", { n: selectedCount }) : t("Item settings")}
+        </>
+      )
+    ) : (
+      <>
+        <SlidersVertical />
+        {step === "lights" ? t("Lights and LED") : t("Live control")}
+      </>
+    );
 
   return (
-    <div ref={rootRef} className="flex h-dvh flex-col gap-2 overflow-hidden bg-[#121316] p-2 text-zinc-100">
-      <Header
-        mode={mode}
-        setMode={setMode}
-        notify={notify}
-        openPresets={() => setStages(true)}
-        openHelp={() => setHelp(true)}
-        openTour={() => setTour(true)}
-        openGuide={() => setGuide((v) => !v)}
-      />
-      <div className="flex min-h-0 flex-1 gap-2">
-        {wide && libraryVisible && <StoreDrawer open docked onClose={() => patchUi({ library: false })} />}
+    <div className="flex h-dvh flex-col overflow-hidden bg-[#0f1013] text-zinc-100">
+      <Header step={step} setStep={(s) => setStep(s)} notify={notify} openHelp={() => setHelp(true)} openTour={() => setTour(true)} />
+      <div className="flex min-h-0 flex-1">
+        {!wide && drawer && <div className="sb-backdrop fixed inset-0 z-40" onMouseDown={() => setDrawer(null)} />}
+        {leftOpen &&
+          (step === "show" ? (
+            <Column side="left" wide={wide} title={t("Cues")} onClose={() => closeSide("left")}>
+              <CueColumn notify={notify} />
+            </Column>
+          ) : (
+            <StoreDrawer open docked={wide} drawer={!wide} onClose={() => closeSide("left")} />
+          ))}
 
-        <main className="relative flex min-w-0 flex-1 flex-col gap-2">
+        <main className="relative flex min-w-0 flex-1 flex-col gap-2 p-2">
           {!walk && (
             <div className="relative z-20 flex shrink-0 flex-wrap items-center gap-1.5">
-              {mode === "build" && (!wide || !ui.library) && (
-                <button
-                  type="button"
-                  onClick={toggleLibrary}
-                  title={`${t("Add gear and kits")} (A)`}
-                  data-tour="store"
-                  className={cx(TOOL, libOpen ? TOOL_ON : "border-brand-400/40 bg-brand-400 text-zinc-950 hover:bg-brand-300")}
-                >
-                  <Boxes />
-                  <span>{t("Add")}</span>
+              {hasLeft && !leftOpen && (
+                <button type="button" onClick={() => openSide("left")} className={cx(TOOL, step === "build" ? "border-brand-400/40 bg-brand-400 text-zinc-950 hover:bg-brand-300" : TOOL_OFF)} title={step === "build" ? `${t("Add gear and kits")} (A)` : t("Show the cues")}>
+                  {step === "build" ? <Boxes /> : <PanelLeft />}
+                  <span>{step === "build" ? t("Add gear") : t("Cues")}</span>
                 </button>
               )}
-              <ViewTools />
-              {videoId && (
-                <button
-                  type="button"
-                  onClick={() => setVideoShown(!videoShown)}
-                  title={videoShown ? t("Hide the video window") : t("Show the video window")}
-                  className={cx(TOOL, videoShown ? TOOL_ON : TOOL_OFF)}
-                >
-                  <MonitorPlay />
-                  <span className="hidden sm:inline">YouTube</span>
-                </button>
+              {step === "build" && (
+                <div className="flex rounded-lg border border-white/[0.07] bg-white/[0.03] p-0.5">
+                  {[
+                    { on: false, label: "Stage", icon: <Hammer /> },
+                    { on: true, label: "Cables", icon: <Cable /> },
+                  ].map((x) => (
+                    <button
+                      key={x.label}
+                      type="button"
+                      onClick={() => cables !== x.on && setStep("build", { cables: x.on })}
+                      className={cx(
+                        "flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold [&>svg]:h-3.5 [&>svg]:w-3.5",
+                        cables === x.on ? "bg-white/[0.12] text-white" : "text-zinc-400 hover:text-white",
+                      )}
+                    >
+                      {x.icon}
+                      {t(x.label)}
+                    </button>
+                  ))}
+                </div>
               )}
+              {!cables && <ViewTools />}
               <div className="flex-1" />
-              {(!wide || !ui.side) && !(mode === "build" && selectedCount === 0) && (
-                <button
-                  type="button"
-                  onClick={() => (wide ? patchUi({ side: true }) : setPanelOpen(true))}
-                  title={t("Show the panel")}
-                  className={cx(TOOL, TOOL_OFF)}
-                >
+              {(step === "lights" || step === "show") && (
+                <button type="button" onClick={() => useStage.getState().setConsoleMode(!consoleMode)} title={t("Live desk: lights, LED and sound (P)")} className={cx(TOOL, consoleMode ? TOOL_ON : TOOL_OFF)}>
+                  <SlidersVertical />
+                  <span>{consoleMode ? t("Close desk") : t("Desk")}</span>
+                </button>
+              )}
+              {!rightOpen && !consoleMode && (
+                <button type="button" onClick={() => openSide("right")} title={t("Show the panel")} className={cx(TOOL, TOOL_OFF)}>
                   <PanelRight />
                   <span className="hidden sm:inline">{t("Panel")}</span>
                 </button>
               )}
             </div>
           )}
-          <div data-tour="viewport" className="relative min-h-0 flex-1 overflow-hidden rounded-2xl border border-white/[0.08] bg-[#26282d]">
+          <div data-tour="viewport" className="relative min-h-0 flex-1 overflow-hidden rounded-2xl border border-white/[0.07] bg-[#26282d]">
             <Viewport />
-            {!wide && mode === "build" && <StoreDrawer open={libOpen && !walk} docked={false} onClose={() => setLibOpen(false)} />}
-            {!walk && <SelectionInfo />}
-            <HoldHud />
-            {mode === "show" && !walk && !consoleMode && <PlayBox />}
-            {guide && (
-              <Guide
-                onClose={() => setGuide(false)}
-                actions={{
-                  openPresets: () => setStages(true),
-                  openLibrary: () => {
-                    if (mode !== "build") setMode("build");
-                    if (wide) patchUi({ library: true });
-                    else setLibOpen(true);
-                  },
-                  setMode,
-                }}
-              />
-            )}
+            {!walk && step === "build" && <SelectionInfo />}
             {toast && (
-              <div className={cx("pointer-events-none absolute left-1/2 z-30", mode === "cables" ? "top-16" : "top-4", " w-max max-w-[calc(100%-2rem)] -translate-x-1/2 rounded-xl border border-white/15 bg-[#222328]/95 px-4 py-2 text-center text-sm text-zinc-100 shadow-2xl")}>
+              <div className={cx("pointer-events-none absolute left-1/2 z-30 w-max max-w-[calc(100%-2rem)] -translate-x-1/2 rounded-xl border border-white/15 bg-[#222328]/95 px-4 py-2 text-center text-sm text-zinc-100 shadow-2xl", cables ? "top-16" : "top-4")}>
                 {toast}
               </div>
             )}
           </div>
+          {/* the live desk: one low row under the stage (P) */}
+          {consoleMode && <Desk />}
+          {/* step footer: where you are, back and next */}
+          {!walk && (
+            <footer className="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                onClick={() => nextStep(-1)}
+                disabled={at === 0}
+                className="flex h-9 items-center gap-1.5 rounded-xl px-3 text-[13px] font-semibold text-zinc-300 hover:bg-white/[0.06] hover:text-white disabled:invisible"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                {at > 0 && t(STEPS[at - 1].label)}
+              </button>
+              <div className="min-w-0 flex-1 truncate text-center text-[12px] text-zinc-500">
+                <span className="font-semibold text-zinc-300">
+                  {t("Step {n} of {m}", { n: at + 1, m: STEPS.length })} · {t(info.title)}
+                </span>
+                <span className="hidden xl:inline"> — {t(info.tip)}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => nextStep(1)}
+                disabled={at === STEPS.length - 1}
+                className="flex h-9 items-center gap-1.5 rounded-xl bg-white/[0.08] px-4 text-[13px] font-semibold text-white hover:bg-white/[0.14] disabled:invisible"
+              >
+                {at < STEPS.length - 1 && t("Next: {s}", { s: t(STEPS[at + 1].label) })}
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            </footer>
+          )}
         </main>
 
-        {panelOpen && !wide && <div className="sb-backdrop fixed inset-0 z-40" onMouseDown={() => setPanelOpen(false)} />}
-        {panelVisible && (
-          <aside
-           
-            data-tour="side"
-            className={cx(
-              "flex flex-col overflow-hidden rounded-2xl border border-white/[0.08] bg-[#1b1c20]",
-              wide ? "w-[340px] shrink-0" : "fixed inset-y-2 right-2 z-50 w-[min(380px,calc(100vw-1rem))] shadow-2xl shadow-black",
+        {rightOpen && (
+          <Column side="right" wide={wide} title={rightTitle} tip={step === "build" && selectedCount ? undefined : cables ? "Cables run along the floor and the truss. Click a cable to see what it carries." : info.tip} onClose={() => closeSide("right")} tour="side">
+            {step === "stage" && <StagePicker onPick={pickStage} onBlank={pickBlank} />}
+            {step === "build" && (
+              <div className="min-h-0 flex-1 overflow-y-auto">
+                <ErrorBoundary label="Panel" compact>
+                  {cables ? <PatchPanel /> : selectedCount ? <Inspector /> : <BuildHint />}
+                </ErrorBoundary>
+              </div>
             )}
-          >
-            <SidePanel
-              mode={mode}
-              tab={tab}
-              pick={pickTab}
-              collapse={() => (wide ? patchUi({ side: false }) : setPanelOpen(false))}
-            />
-          </aside>
+            {(step === "lights" || step === "show") && (
+              <>
+                <DeptTabs dept={ui.dept} pick={(d) => patchUi({ dept: d })} />
+                <div className="min-h-0 flex-1 overflow-y-auto border-t border-white/[0.06]">
+                  <DeptContent dept={ui.dept} />
+                </div>
+              </>
+            )}
+          </Column>
         )}
       </div>
-      {/* console mode: the desk runs under the stage and the side panel, edge to edge */}
-      {consoleMode && (
-        <div className="shrink-0 overflow-hidden rounded-2xl border border-white/[0.08] bg-black p-2">
-          <ConsoleDock />
-        </div>
-      )}
-      <MixerSync />
       {help && (
         <HelpModal
           onClose={() => setHelp(false)}
@@ -497,8 +489,6 @@ export default function Editor() {
         />
       )}
       {tour && <Tutorial onClose={() => setTour(false)} />}
-      {stages && <StagesModal onPick={pickStage} onBlank={pickBlank} onClose={closeStages} />}
-      <YouTubeDock />
       <ConfirmModal />
       <TooltipLayer />
     </div>

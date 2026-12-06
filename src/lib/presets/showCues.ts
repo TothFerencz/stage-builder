@@ -499,6 +499,14 @@ export function patternCue(objs: StageObject[], id: string, pal: ShowPalette, ke
   return fits(s) ? make(s, key) : null;
 }
 
+/** Every ready-made look with its name and card colour in the rig's palette. */
+export function lookList(pal: ShowPalette): { id: string; name: string; color: string; tag: PatternTag }[] {
+  return PATTERNS.map((p) => {
+    const s = p.make(pal);
+    return { id: p.id, name: s.name, color: s.color, tag: p.tag };
+  });
+}
+
 /** Display name of a pattern (palette independent). */
 export function patternName(id: string): string {
   return BY_ID.get(id)?.make({ a: W, b: W, c: W }).name ?? id;

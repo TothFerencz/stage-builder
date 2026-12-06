@@ -34,14 +34,14 @@ const STEPS: Step[] = [
   },
   {
     target: "modes",
-    title: "Three work modes",
-    body: "Build the stage, program the light show, then plan the cables. Each mode shows only its own tools and keys.",
+    title: "Four steps",
+    body: "Choose a stage, build it, set up lights, LED and sound, then play the show. Each step shows only the tools it needs. Back and Next are at the bottom.",
     keys: ["Tab"],
   },
   {
     target: "store",
-    title: "Add gear and kits",
-    body: "Drag decks, truss, lights, LED walls and speakers onto the stage, or click to drop them in the middle. Kits build a whole light row or PA together with its truss.",
+    title: "Gear library",
+    body: "In the Build step: drag decks, truss, lights, LED walls and speakers onto the stage, or click to drop them in the middle. Kits build a whole light row or PA together with its truss.",
     keys: ["A"],
   },
   {
@@ -70,19 +70,19 @@ const STEPS: Step[] = [
   },
   {
     target: "side",
-    title: "Panels",
-    body: "Settings of the selected item, and in Light show mode the effects, presets and cues.",
+    title: "Step panel",
+    body: "What to do in this step, and the settings: the selected item while building, lights, LED and sound later.",
   },
   {
     target: "showbar",
     title: "Play the show",
-    body: "In Light show mode the bar under the stage plays the cues: GO steps to the next one, every cue also sits on a key.",
+    body: "In the Show step the cue column on the left plays the cues: drag looks onto the pads, tap a pad to play, GO steps to the next one. Every pad is also a key.",
     keys: ["Space", "1 … 0", "B"],
   },
   {
     target: "help",
     title: "That's it",
-    body: "All shortcuts, the language and this tour are in the settings menu. The bar under the stage always shows the keys of the current mode.",
+    body: "All shortcuts and this tour are in the settings menu.",
     keys: ["?"],
   },
 ];

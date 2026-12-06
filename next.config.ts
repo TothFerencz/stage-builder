@@ -13,6 +13,10 @@ const nextConfig: NextConfig = {
     turbopackFileSystemCacheForDev: false,
     // the export is built from scratch each time: a build cache would only take disk space
     turbopackFileSystemCacheForBuild: false,
+    // dev source maps were ~half of .next (keeps the project under 450 MB)
+    turbopackSourceMaps: false,
+    turbopackInputSourceMaps: false,
+    serverSourceMaps: false,
   },
   turbopack: {
     rules: {

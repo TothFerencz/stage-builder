@@ -1,9 +1,6 @@
 "use client";
 
 import { useStage } from "@/store/useStage";
-import { audio } from "./audio";
-import { youtubeLevel } from "./mixer";
-import { youtube } from "./youtube";
 import { monitor } from "./monitor";
 import { sfxAudio } from "./sfxAudio";
 import { FX_RESET, SHOWS } from "./shows";
@@ -114,15 +111,8 @@ class Engine {
     const s = useStage.getState();
     const { fx } = s;
 
-    audio.update(now);
     this.clock.real += dt;
-    // YouTube cannot be measured: its "level" is a kick envelope on the beat clock
-    const yt = youtube.playing;
-    this.clock.audioActive = audio.playing || yt;
-    this.clock.audioLevel = audio.playing ? audio.level : yt ? youtubeLevel(this.clock.beat) : 0;
-    // sound-reactive mode: detected beats act like taps (tempo + phase)
-    if (fx.audio && audio.playing && audio.beat) this.tap(now, true);
-    this.advanceBeat(dt, s.bpm, fx.speed, s.beatFollow && !(fx.audio && audio.playing));
+    this.advanceBeat(dt, s.bpm, fx.speed, s.beatFollow);
 
     let objs = s.objects;
 
@@ -207,8 +197,6 @@ class Engine {
       !!s.show ||
       !!this.fade ||
       s.dmxMode !== "off" ||
-      audio.playing ||
-      yt ||
       s.flash.length > 0 ||
       this.particles.list.length > 0;
     monitor.ambient = this.motion.leds || fx.haze > 0.01;

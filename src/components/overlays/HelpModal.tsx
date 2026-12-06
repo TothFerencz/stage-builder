@@ -40,7 +40,7 @@ export default function HelpModal({ onClose, openTour }: { onClose: () => void; 
           </section>
         ))}
         <p className="mt-4 text-xs leading-5 text-zinc-500">
-          {t("Assign keys to cues on the Cues tab. A cue key wins over a shortcut on the same key.")}
+          {t("Drag looks or cues onto the keys above the stage (Light show). A cue key wins over a shortcut on the same key.")}
         </p>
         <Btn onClick={openTour} className="mt-4 w-full py-2">
           <GraduationCap />

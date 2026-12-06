@@ -10,7 +10,7 @@ import { ITEM_ICONS } from "../icons";
 import { Btn, ColorPicker, cx, Empty, Section, Slider } from "../ui";
 
 /** Writes LED settings to a set of surfaces as one undo step (slider drags merge by key). */
-function applyLed(ids: string[], patch: Partial<LedProps>, key: string) {
+export function applyLed(ids: string[], patch: Partial<LedProps>, key: string) {
   const s = useStage.getState();
   s.record(key);
   const set = new Set(ids);

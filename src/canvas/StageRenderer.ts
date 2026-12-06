@@ -681,6 +681,9 @@ export class StageRenderer implements ViewRenderer, Interaction2DHost {
     const mx = Math.max(1, (x1 - x0) * 0.16),
       my = Math.max(1, (y1 - y0) * 0.16);
     const zoom = clamp(Math.min(W / ((x1 - x0 + mx) * CM), H / ((y1 - y0 + my) * CM)), 0.04, 4);
-    s.setCamera(this.view, { zoom, x: (x0 + x1) / 2, y: (y0 + y1) / 2 });
+    // front view on a wide window: spare height goes to the sky, the floor line sits low
+    const spare = H / (zoom * CM);
+    const y = this.view === "front" ? Math.min((y0 + y1) / 2, y1 + my / 2 - spare / 2) : (y0 + y1) / 2;
+    s.setCamera(this.view, { zoom, x: (x0 + x1) / 2, y });
   }
 }

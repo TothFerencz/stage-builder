@@ -19,8 +19,6 @@ class SfxAudio {
   private fog: { src: AudioBufferSourceNode; gain: GainNode; pan: StereoPannerNode } | null = null;
   volume = 0.6;
   muted = false;
-  /** Sound desk channel gain (fader × mute × master), on top of the user volume. */
-  mix = 1;
   private listeners = new Set<() => void>();
 
   constructor() {
@@ -56,15 +54,8 @@ class SfxAudio {
     this.save();
   }
 
-  /** Sound desk: SFX channel gain 0..1. */
-  setMix(k: number) {
-    if (Math.abs(k - this.mix) < 1e-3) return;
-    this.mix = Math.max(0, Math.min(1.5, k));
-    this.applyGain();
-  }
-
   private applyGain() {
-    if (this.master && this.ctx) this.master.gain.setTargetAtTime(this.muted ? 0 : this.volume * this.mix, this.ctx.currentTime, 0.05);
+    if (this.master && this.ctx) this.master.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime, 0.05);
   }
 
   setMuted(m: boolean) {
@@ -78,7 +69,7 @@ class SfxAudio {
       try {
         this.ctx = new AudioContext();
         this.master = this.ctx.createGain();
-        this.master.gain.value = this.muted ? 0 : this.volume * this.mix;
+        this.master.gain.value = this.muted ? 0 : this.volume;
         // soft limiter so several effects at once do not distort
         const comp = this.ctx.createDynamicsCompressor();
         comp.threshold.value = -14;

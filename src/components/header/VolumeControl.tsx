@@ -1,17 +1,16 @@
 "use client";
 
-import { Music, Volume1, Volume2, VolumeX } from "lucide-react";
+import { Volume1, Volume2, VolumeX } from "lucide-react";
 import { useState } from "react";
-import { useMusicAudio, useSfxAudio } from "@/hooks/useAudioSettings";
+import { useSfxAudio } from "@/hooks/useAudioSettings";
 import { cx, Slider, Toggle } from "../ui";
 import { useOutsideClose } from "./Menu";
 
-/** Header button + popover for the volume of the site's sound effects (and the music player). */
+/** Header button + popover for the volume of the site's sound effects. */
 export default function VolumeControl() {
   const [open, setOpen] = useState(false);
   const ref = useOutsideClose(open, () => setOpen(false));
   const sfx = useSfxAudio();
-  const music = useMusicAudio();
   const silent = sfx.muted || sfx.volume <= 0;
   const Icon = silent ? VolumeX : sfx.volume < 0.5 ? Volume1 : Volume2;
 
@@ -39,13 +38,6 @@ export default function VolumeControl() {
           </div>
           <Toggle on={!sfx.muted} onChange={(on) => sfx.setMuted(!on)} label={<span>Fog, CO2, confetti, sparks, flames</span>} />
           <Slider label="Effects volume" value={sfx.volume} min={0} max={1} step={0.01} format={(v) => `${Math.round(v * 100)}%`} onChange={sfx.setVolume} />
-          <div className="h-px bg-white/[0.06]" />
-          <div className="flex items-center gap-2 text-[10.5px] font-semibold uppercase tracking-[0.16em] text-zinc-400">
-            <Music className="h-3.5 w-3.5" />
-            Music {music.playing && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />}
-          </div>
-          <Slider label="Music volume" value={music.volume} min={0} max={1} step={0.01} accent="cool" format={(v) => `${Math.round(v * 100)}%`} onChange={music.setVolume} />
-          <p className="text-[10.5px] leading-4 text-zinc-500">Load a track on the Desk tab. Settings are remembered in this browser.</p>
         </div>
       )}
     </div>

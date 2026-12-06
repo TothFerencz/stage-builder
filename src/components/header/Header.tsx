@@ -1,10 +1,10 @@
 "use client";
 
-import { Cable, Compass, Gauge, GraduationCap, Grid3x3, Hammer, Keyboard, LayoutTemplate, Redo2, Settings, Sparkles, Undo2 } from "lucide-react";
+import { Check, Gauge, GraduationCap, Grid3x3, Keyboard, Redo2, Settings, Undo2 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { useT } from "@/lib/i18n";
-import { MODES, type WorkMode } from "@/lib/shortcuts";
+import { type Step, STEPS } from "@/lib/shortcuts";
 import { useStage } from "@/store/useStage";
 import MonitorPanel from "../overlays/MonitorPanel";
 import StageMark from "../StageMark";
@@ -14,20 +14,12 @@ import ProjectMenu from "./ProjectMenu";
 import VolumeControl from "./VolumeControl";
 
 interface HeaderProps {
-  mode: WorkMode;
-  setMode: (m: WorkMode) => void;
+  step: Step;
+  setStep: (s: Step) => void;
   notify: (m: string) => void;
-  openPresets: () => void;
   openHelp: () => void;
   openTour: () => void;
-  openGuide: () => void;
 }
-
-const MODE_ICON: Record<WorkMode, React.ReactNode> = {
-  build: <Hammer />,
-  show: <Sparkles />,
-  cables: <Cable />,
-};
 
 function Logo() {
   const t = useT();
@@ -48,33 +40,42 @@ function Logo() {
   );
 }
 
-/** The three work modes: what you are doing decides which panels and keys are active. */
-function ModeSwitch({ mode, setMode }: { mode: WorkMode; setMode: (m: WorkMode) => void }) {
+/** The four steps: numbered, done steps get a tick, the current one glows. */
+function Stepper({ step, setStep }: { step: Step; setStep: (s: Step) => void }) {
   const t = useT();
-  const modes = MODES;
+  const at = STEPS.findIndex((x) => x.id === step);
   return (
-    <div data-tour="modes" className="flex shrink-0 rounded-xl border border-white/[0.1] bg-black/25 p-1">
-      {modes.map((m) => (
-        <button
-          key={m.id}
-          type="button"
-          onClick={() => setMode(m.id)}
-          title={`${t(m.hint)} (Tab)`}
-          className={cx(
-            "flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-semibold transition-colors sm:px-3.5 [&>svg]:h-4 [&>svg]:w-4",
-            mode === m.id ? "bg-brand-400 text-zinc-950 shadow-[0_0_16px_-4px_rgba(242,177,61,0.7)]" : "text-zinc-300 hover:bg-white/[0.07] hover:text-white",
-          )}
-        >
-          {MODE_ICON[m.id]}
-          <span className="hidden sm:inline">{t(m.label)}</span>
-        </button>
+    <nav data-tour="modes" className="flex shrink-0 items-center">
+      {STEPS.map((x, i) => (
+        <div key={x.id} className="flex items-center">
+          {i > 0 && <span className={cx("mx-1 hidden h-px w-5 sm:block lg:w-8", i <= at ? "bg-brand-400/60" : "bg-white/[0.12]")} />}
+          <button
+            type="button"
+            onClick={() => setStep(x.id)}
+            title={`${t(x.title)} (Tab)`}
+            className={cx(
+              "flex items-center gap-2 rounded-full py-1 pl-1 pr-3 text-[13px] font-semibold transition-colors",
+              i === at ? "bg-brand-400 text-zinc-950 shadow-[0_0_18px_-4px_rgba(242,177,61,0.75)]" : "text-zinc-300 hover:bg-white/[0.07] hover:text-white",
+            )}
+          >
+            <span
+              className={cx(
+                "flex h-6 w-6 items-center justify-center rounded-full text-[11.5px] font-bold",
+                i === at ? "bg-zinc-950/15" : i < at ? "bg-brand-400/20 text-brand-300" : "bg-white/[0.08] text-zinc-400",
+              )}
+            >
+              {i < at ? <Check className="h-3.5 w-3.5" /> : i + 1}
+            </span>
+            <span className="hidden md:inline">{t(x.label)}</span>
+          </button>
+        </div>
       ))}
-    </div>
+    </nav>
   );
 }
 
 /** Settings: snapping, performance, help. */
-function SettingsMenu({ openHelp, openTour, openGuide, openMonitor }: { openHelp: () => void; openTour: () => void; openGuide: () => void; openMonitor: () => void }) {
+function SettingsMenu({ openHelp, openTour, openMonitor }: { openHelp: () => void; openTour: () => void; openMonitor: () => void }) {
   const t = useT();
   const snap = useStage((s) => s.snap);
   const setSnap = useStage((s) => s.setSnap);
@@ -111,7 +112,6 @@ function SettingsMenu({ openHelp, openTour, openGuide, openMonitor }: { openHelp
           {item(<Gauge />, t("Performance"), openMonitor)}
           <div className="my-1 h-px bg-white/[0.08]" />
           {item(<Keyboard />, t("Keyboard shortcuts"), openHelp, { hint: "?" })}
-          {item(<Compass />, t("Step-by-step guide"), openGuide)}
           {item(<GraduationCap />, t("Take the tour"), openTour)}
         </div>
       )}
@@ -119,7 +119,7 @@ function SettingsMenu({ openHelp, openTour, openGuide, openMonitor }: { openHelp
   );
 }
 
-export default function Header({ mode, setMode, notify, openPresets, openHelp, openTour, openGuide }: HeaderProps) {
+export default function Header({ step, setStep, notify, openHelp, openTour }: HeaderProps) {
   const t = useT();
   const canUndo = useStage((s) => s.past.length > 0);
   const canRedo = useStage((s) => s.future.length > 0);
@@ -128,10 +128,10 @@ export default function Header({ mode, setMode, notify, openPresets, openHelp, o
   const [mon, setMon] = useState(false);
 
   return (
-    <header className="relative z-30 flex h-14 shrink-0 items-center gap-2 rounded-2xl border border-white/[0.08] bg-[#1b1c20] px-2 sm:px-3">
+    <header className="relative z-30 flex h-14 shrink-0 items-center gap-2 border-b border-white/[0.07] bg-[#141518] px-2 sm:px-4">
       <div className="flex min-w-0 flex-1 items-center gap-1">
         <Logo />
-        <ProjectMenu notify={notify} openPresets={openPresets} />
+        <ProjectMenu notify={notify} openPresets={() => setStep("stage")} />
         <div className="mx-1 hidden h-5 w-px bg-white/[0.1] sm:block" />
         <Btn variant="ghost" onClick={undo} disabled={!canUndo} title={`${t("Undo")} (⌘Z)`}>
           <Undo2 />
@@ -143,9 +143,9 @@ export default function Header({ mode, setMode, notify, openPresets, openHelp, o
         </div>
       </div>
 
-      <ModeSwitch mode={mode} setMode={setMode} />
+      <Stepper step={step} setStep={setStep} />
 
-      <div className="flex shrink-0 items-center justify-end gap-1.5">
+      <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5">
         {mon && <MonitorPanel onClose={() => setMon(false)} />}
         {dmxMode !== "off" && (
           <span
@@ -161,13 +161,7 @@ export default function Header({ mode, setMode, notify, openPresets, openHelp, o
         <div className="hidden sm:block">
           <VolumeControl />
         </div>
-        <SettingsMenu openHelp={openHelp} openTour={openTour} openGuide={openGuide} openMonitor={() => setMon(true)} />
-        <span data-tour="presets">
-          <Btn variant="primary" onClick={openPresets} title={t("Start from a ready-made stage design")}>
-            <LayoutTemplate />
-            <span className="hidden lg:inline">{t("Stages")}</span>
-          </Btn>
-        </span>
+        <SettingsMenu openHelp={openHelp} openTour={openTour} openMonitor={() => setMon(true)} />
       </div>
     </header>
   );

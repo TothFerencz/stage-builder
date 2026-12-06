@@ -111,7 +111,7 @@ export function cueGo(dir: 1 | -1 = 1): Cue | null {
 }
 
 /** The rig's two most used light colours plus white: the palette for patterns added later. */
-function rigPalette(objects: StageObject[]) {
+export function rigPalette(objects: StageObject[]) {
   const n = new Map<string, number>();
   for (const o of objects) if (o.light && o.type !== "laser") n.set(o.light.color, (n.get(o.light.color) ?? 0) + 1);
   const top = [...n.entries()].sort((a, b) => b[1] - a[1]).map(([c]) => c);
@@ -128,14 +128,51 @@ export function recordCue(includeFx = true): Cue | null {
   return cue;
 }
 
-/** Adds a ready-made pattern as a cue on the next free key and plays it. Null: the rig lacks its gear. */
-export function addPatternCue(id: string): Cue | null {
+/** Drag & drop payloads: a saved cue (by id) and a ready-made look (pattern id). */
+export const CUE_MIME = "application/x-stage-cue";
+export const LOOK_MIME = "application/x-stage-look";
+
+/** Puts a cue on a key (null: off its key). Whatever held that key before goes back to the library. */
+export function assignKey(cueId: string, key: string | null) {
   const s = useStage.getState();
-  const cue = patternCue(s.objects, id, rigPalette(s.objects), freeCueKey(s.cues.map((c) => c.key)));
+  s.setCues(s.cues.map((c) => (c.id === cueId ? { ...c, key } : key && c.key === key ? { ...c, key: null } : c)));
+}
+
+/** Swaps the cues of two keys (dragging one pad onto another). */
+export function swapKeys(a: string, b: string) {
+  const s = useStage.getState();
+  s.setCues(s.cues.map((c) => (c.key === a ? { ...c, key: b } : c.key === b ? { ...c, key: a } : c)));
+}
+
+/**
+ * Adds a ready-made look as a cue and plays it: on `key` when given (its old cue moves to the
+ * library), else on the next free key. Null: the rig lacks the gear the look needs.
+ */
+export function addPatternCue(id: string, key?: string): Cue | null {
+  const s = useStage.getState();
+  const k = key ?? freeCueKey(s.cues.map((c) => c.key));
+  const cue = patternCue(s.objects, id, rigPalette(s.objects), k);
   if (!cue) return null;
-  s.setCues([...s.cues, cue]);
+  s.setCues([...s.cues.map((c) => (k && c.key === k ? { ...c, key: null } : c)), cue]);
   recallCue(cue);
   return cue;
 }
 
+/** Plays a ready-made look without saving it as a cue. False: the rig lacks its gear. */
+export function previewLook(id: string): boolean {
+  const s = useStage.getState();
+  const cue = patternCue(s.objects, id, rigPalette(s.objects), null);
+  if (!cue) return false;
+  recallCue(cue);
+  useStage.setState({ activeCue: null });
+  return true;
+}
 
+/** Stores the current look on a given key (an empty pad was clicked). */
+export function recordOnKey(key: string): Cue {
+  const s = useStage.getState();
+  const cue = captureCue(s.objects, { key, name: `Cue ${keyLabel(key)}` });
+  s.setCues([...s.cues.map((c) => (c.key === key ? { ...c, key: null } : c)), cue]);
+  useStage.setState({ activeCue: cue.id, activeCueSince: Date.now() });
+  return cue;
+}

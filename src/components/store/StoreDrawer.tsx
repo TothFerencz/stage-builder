@@ -98,7 +98,7 @@ function Card({
  * The gear library: kits (structure + gear in one) and single items. Docked to the left in the
  * Build mode on wide screens, a drawer over the stage on small ones. Drag onto the stage or click.
  */
-export default function StoreDrawer({ open, docked, onClose }: { open: boolean; docked: boolean; onClose: () => void }) {
+export default function StoreDrawer({ open, docked, drawer = false, onClose }: { open: boolean; docked: boolean; drawer?: boolean; onClose: () => void }) {
   const t = useT();
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<Category | "kits" | "all">("all");
@@ -119,22 +119,18 @@ export default function StoreDrawer({ open, docked, onClose }: { open: boolean; 
   return (
     <aside
       aria-hidden={!open}
+      data-tour="store"
       className={cx(
-        "flex flex-col overflow-hidden rounded-2xl border border-white/[0.08] bg-[#1b1c20]",
-        docked
-          ? "w-[300px] shrink-0"
-          : cx(
-              "absolute bottom-3 left-3 top-3 z-20 w-[min(330px,calc(100%-1.5rem))] shadow-2xl shadow-black/60 transition-all duration-200",
-              open ? "translate-x-0 opacity-100" : "pointer-events-none -translate-x-[110%] opacity-0",
-            ),
+        "flex min-h-0 flex-col overflow-hidden bg-[#17181c]",
+        docked ? "w-[300px] shrink-0 border-r border-white/[0.07]" : drawer ? "fixed inset-y-0 left-0 z-50 w-[min(340px,calc(100vw-2rem))] shadow-2xl shadow-black" : "hidden",
         // while an item is being dragged, let the drop reach the stage underneath
-        dragging && !docked && "pointer-events-none opacity-30",
+        dragging && drawer && "pointer-events-none opacity-30",
       )}
     >
-      <div className="flex items-center justify-between gap-2 px-3.5 pb-1 pt-3">
+      <div className="flex items-center justify-between gap-2 px-4 pb-1 pt-3.5">
         <div className="flex items-center gap-2 text-[14px] font-semibold text-white">
           <Boxes className="h-4 w-4 text-brand-300" />
-          {t("Add to the stage")}
+          {t("Gear library")}
         </div>
         <button type="button" onClick={onClose} title={t("Close (A)")} className="rounded-lg p-1.5 text-zinc-400 hover:bg-white/5 hover:text-white">
           <X className="h-4 w-4" />

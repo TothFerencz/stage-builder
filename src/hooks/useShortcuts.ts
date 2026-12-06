@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import { rendererRef } from "@/canvas/rendererRef";
 import { cueFlash, cueGo, keyLabel, recordCue } from "@/lib/cues";
-import { HOLD_MS, useHold } from "@/lib/hold";
+import { HOLD_MS } from "@/lib/hold";
 import { engine } from "@/lib/engine";
 import { tr } from "@/lib/i18n";
 import type { WorkMode } from "@/lib/shortcuts";
@@ -17,7 +17,8 @@ export interface ShortcutActions {
   notify: (msg: string) => void;
   /** Current work mode. */
   mode: WorkMode;
-  setMode: (m: WorkMode) => void;
+  /** Tab / Shift+Tab: next or previous step. */
+  nextStep: (dir: 1 | -1) => void;
   /** Escape: close every overlay. */
   closeOverlays: () => void;
   toggleHelp: () => void;
@@ -56,15 +57,10 @@ export function useShortcuts(actions: ShortcutActions) {
           e.preventDefault();
           if (e.repeat || downs.has(e.code)) return;
           const release = cueFlash(cue);
-          const since = performance.now();
-          useHold.getState().press({ code: e.code, label: cue.name, color: cue.color, since });
-          useHold.getState().showCueCard({ code: e.code, label: cue.name, color: cue.color, since });
           downs.set(e.code, { at: performance.now(), release });
           return;
         }
       }
-      // The cue card stays after keyup and clears on the next keyboard action.
-      useHold.getState().clearCueCard();
 
       // walk mode owns the movement keys (handled by the 3D view)
       if (s.walk && !mod && ["w", "a", "s", "d", " ", "shift", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) return;
@@ -105,9 +101,7 @@ export function useShortcuts(actions: ShortcutActions) {
           return;
         case "tab": {
           e.preventDefault();
-          const MODE_ORDER: WorkMode[] = ["build", "show", "cables"];
-          const i = Math.max(0, MODE_ORDER.indexOf(a.mode));
-          a.setMode(MODE_ORDER[(i + (e.shiftKey ? MODE_ORDER.length - 1 : 1)) % MODE_ORDER.length]);
+          a.nextStep(e.shiftKey ? -1 : 1);
           return;
         }
         case "?":
@@ -188,7 +182,7 @@ export function useShortcuts(actions: ShortcutActions) {
           case " ":
             e.preventDefault();
             if (e.repeat) return;
-            if (!cueGo(e.shiftKey ? -1 : 1)) a.notify(tr("No cues yet: record one on the Cues tab"));
+            if (!cueGo(e.shiftKey ? -1 : 1)) a.notify(tr("No cues yet: drop a look on a key above the stage"));
             return;
           case "b":
           case "s":
@@ -198,7 +192,6 @@ export function useShortcuts(actions: ShortcutActions) {
             const was = s.fx[f];
             s.setFx({ [f]: !was });
             // held: momentary, back to how it was on release
-            useHold.getState().press({ code: e.code, label: tr(f === "blackout" ? "Blackout" : f === "strobe" ? "Strobe" : "Chase"), color: "#f4f4f5", since: performance.now() });
             downs.set(e.code, { at: performance.now(), release: () => useStage.getState().setFx({ [f]: was }) });
             return;
           }
@@ -208,7 +201,7 @@ export function useShortcuts(actions: ShortcutActions) {
           case "r": {
             if (e.repeat) return;
             const c = recordCue();
-            if (c) a.notify(tr("Recorded on key {k} · rename or delete it on the Cues tab", { k: keyLabel(c.key) }));
+            if (c) a.notify(tr("Recorded on key {k} · rename or delete it on the Looks tab", { k: keyLabel(c.key) }));
             return;
           }
           case "t":
@@ -225,7 +218,6 @@ export function useShortcuts(actions: ShortcutActions) {
       const d = downs.get(e.code);
       if (!d) return;
       downs.delete(e.code);
-      useHold.getState().release(e.code);
       if (performance.now() - d.at >= HOLD_MS) d.release();
     };
     // a key let go while the window was in the background counts as released

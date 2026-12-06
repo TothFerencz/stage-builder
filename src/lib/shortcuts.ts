@@ -11,6 +11,22 @@ export interface Shortcut {
   bar?: boolean;
 }
 
+/** The four steps of the app, in workflow order: each step shows only the tools it needs. */
+export type Step = "stage" | "build" | "lights" | "show";
+
+export const STEPS: { id: Step; label: string; title: string; tip: string }[] = [
+  { id: "stage", label: "Stage", title: "Choose a stage", tip: "Pick a ready-made stage and who plays, or start blank. You can change everything in the next steps." },
+  { id: "build", label: "Build", title: "Build the stage", tip: "Drag gear from the library onto the stage. Click an item to change it, drag to move it. Nothing floats: lights snap to truss." },
+  { id: "lights", label: "Lights", title: "Set up lights and LED", tip: "Set colours, effects and groups, the LED wall content and the effect machines." },
+  { id: "show", label: "Show", title: "Play the show", tip: "Drag looks onto the cue pads, then play: tap a pad, hold it to flash, GO steps through the cues." },
+];
+
+/** The work mode behind a step (decides which keys work). */
+export function stepMode(step: Step, cables: boolean): WorkMode {
+  if (step === "build") return cables ? "cables" : "build";
+  return step === "stage" ? "build" : "show";
+}
+
 export const MODES: { id: WorkMode; label: string; hint: string }[] = [
   { id: "build", label: "Build", hint: "Build the stage: decks, truss, lights, screens, sound" },
   { id: "show", label: "Light show", hint: "Program and play the light show: effects, presets, cues" },
@@ -18,7 +34,7 @@ export const MODES: { id: WorkMode; label: string; hint: string }[] = [
 ];
 
 export const GLOBAL_KEYS: Shortcut[] = [
-  { keys: "Tab", label: "Next mode: Build → Light show → Cables", bar: true },
+  { keys: "Tab", label: "Next step: Stage → Build → Lights → Show", bar: true },
   { keys: "V", label: "Next view: front → top → 3D", bar: true },
   { keys: "F", label: "Fit everything in view" },
   { keys: "N", label: "Work light on / off" },
@@ -51,7 +67,7 @@ export const MODE_KEYS: Record<WorkMode, Shortcut[]> = {
     { keys: "B", label: "Blackout", bar: true },
     { keys: "S · C", label: "Strobe · chase", bar: true },
     { keys: "T · ⇧T", label: "Tap the tempo · follow my taps", bar: true },
-    { keys: "P", label: "Full lighting console" },
+    { keys: "P", label: "Live desk under the stage: lights, LED, sound" },
   ],
   cables: [
     { keys: "Click · click", label: "Pick a cable type, then click two devices to connect them", bar: true },

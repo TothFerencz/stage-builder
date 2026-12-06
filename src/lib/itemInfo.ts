@@ -50,7 +50,7 @@ export const ITEM_INFO: Record<ItemType, { what: string; how: string }> = {
   "person-keys": { what: "A keyboard player.", how: "Put them behind the keyboard." },
   "person-dj": { what: "The DJ.", how: "Put them behind the DJ booth." },
   "person-dancer": { what: "A dancer or hype person.", how: "Put them anywhere on the deck." },
-  mic: { what: "Microphone on a stand: one input channel on the sound desk.", how: "Put it on the deck in front of the singer, then wire it to the stagebox (Cables mode). It shows up on the sound desk." },
+  mic: { what: "Microphone on a stand: one input on the stagebox.", how: "Put it on the deck in front of the singer, then wire it to the stagebox (Cables)." },
   "drum-kit": { what: "Miked drum kit: kick, snare, toms and overheads – four desk channels.", how: "Put it on the drum riser and wire it to the stagebox." },
   "guitar-amp": { what: "Guitar amp with a mic in front: one desk channel.", how: "Put it on the deck behind the guitarist, give it power and wire it to the stagebox." },
   "bass-amp": { what: "Bass rig with a DI output: one desk channel.", how: "Put it on the deck, give it power and wire it to the stagebox." },
