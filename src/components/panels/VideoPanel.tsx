@@ -84,7 +84,6 @@ function WallRow({ o }: { o: StageObject }) {
 export default function VideoPanel() {
   const objects = useStage((s) => s.objects);
   const cables = useStage((s) => s.cables);
-  const setView = useStage((s) => s.setView);
 
   const { groups, loose, walls } = useMemo(() => {
     const A = analyze(objects, cables);
@@ -110,7 +109,7 @@ export default function VideoPanel() {
   if (!walls.length) {
     return (
       <Empty icon={<Tv />} title="No LED screens">
-        Add an LED wall, arch, ring or pillar from the store. Cable them to an LED processor in the Plan view to control them per processor.
+        Add an LED wall, arch, ring or pillar from the store.
       </Empty>
     );
   }
@@ -136,7 +135,7 @@ export default function VideoPanel() {
           <div className="flex items-center gap-1.5 text-[11px]">
             <span className={cx("h-2 w-2 rounded-full", g.live ? "bg-emerald-400 shadow-[0_0_6px_#34d399]" : "bg-red-400")} />
             <span className="text-zinc-400">
-              {g.live ? `Signal from ${g.source.join(", ")}` : g.source.length ? "Processor has no power" : "No video source – cable a media server to it"}
+              {g.live ? `Signal from ${g.source.join(", ")}` : g.source.length ? "Processor has no power" : "No video source"}
             </span>
           </div>
           {g.walls.length ? (
@@ -161,9 +160,6 @@ export default function VideoPanel() {
               <WallRow key={w.id} o={w} />
             ))}
           </div>
-          <Btn size="sm" onClick={() => setView("plan")}>
-            Wire in the Plan view
-          </Btn>
         </Section>
       )}
     </div>

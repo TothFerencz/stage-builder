@@ -52,9 +52,8 @@ const STEPS: Step[] = [
   },
   {
     target: "views",
-    title: "Three views",
-    body: "Front and top views for precise layout, 3D to see the whole rig.",
-    keys: ["V"],
+    title: "3D camera",
+    body: "Orbit the rig or see it from the audience or the stage.",
   },
   {
     target: "worklight",
