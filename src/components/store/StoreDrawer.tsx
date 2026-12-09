@@ -2,7 +2,7 @@
 
 import { Boxes, GripVertical, Search, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { rendererRef } from "@/canvas/rendererRef";
+import { rendererRef } from "@/canvas3d/rendererRef";
 import { CATALOG, CATEGORIES, type Category, type CatalogItem } from "@/lib/catalog";
 import { useT } from "@/lib/i18n";
 import { type Kit, KITS } from "@/lib/kits";

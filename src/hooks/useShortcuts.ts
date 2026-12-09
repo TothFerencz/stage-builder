@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { rendererRef } from "@/canvas/rendererRef";
+import { rendererRef } from "@/canvas3d/rendererRef";
 import { cueFlash, cueGo, keyLabel, recordCue } from "@/lib/cues";
 import { HOLD_MS } from "@/lib/hold";
 import { engine } from "@/lib/engine";
