@@ -3,11 +3,12 @@ import Link from "next/link";
 import HeroRig from "@/components/landing/HeroRig";
 import KeyMap from "@/components/landing/KeyMap";
 import Reveal from "@/components/landing/Reveal";
+import StageViews from "@/components/landing/StageViews";
 
 export const metadata: Metadata = {
   title: "Stage Builder | Design a stage and program its lights",
   description:
-    "Build a 3D stage, program lighting cues, and control the lights live from your browser.",
+    "Build a 2D or 3D stage, program lighting cues, and control the lights live from your browser.",
 };
 
 export default function Landing() {
@@ -16,7 +17,7 @@ export default function Landing() {
       <HeroRig>
         <h1>Build the stage. Run it live.</h1>
         <p className="hero-lede">
-          Build in 3D. Place truss, fixtures, LED walls, and effects, then aim each light. Save looks
+          Build in front, top, or 3D view. Place truss, fixtures, LED walls, and effects, then aim each light. Save looks
           as cues with fade times, set the tempo, and play them from your keyboard or the lighting console.
         </p>
         <div className="hero-actions">
@@ -30,13 +31,14 @@ export default function Landing() {
           <div className="sec-head">
             <h2 id="build-title" className="wide">Lay out the rig</h2>
             <p>
-              Assemble decks, truss, PA, fixtures, LED walls, and effects into a stage plan. Orbit the stage, then move, rotate, resize, and aim each piece. Snapping and undo make it easy to refine the layout.
+              Assemble decks, truss, PA, fixtures, LED walls, and effects into a stage plan. Switch between front, top, and
+              3D views, then move, rotate, resize, and aim each piece. Snapping and undo make it easy to refine the layout.
             </p>
           </div>
           <div className="feature-points">
             <article className="feature-point">
-              <h3 className="h3">Explore the stage</h3>
-              <p>Orbit the 3D scene, see it from the crowd, or step onto the stage.</p>
+              <h3 className="h3">Plan in three views</h3>
+              <p>Check the stage from the front, map the floor from above, or orbit the 3D scene.</p>
             </article>
             <article className="feature-point">
               <h3 className="h3">Place and adjust</h3>
@@ -47,6 +49,9 @@ export default function Landing() {
               <p>Undo edits, save projects in the browser, or export and import a project file.</p>
             </article>
           </div>
+        </Reveal>
+        <Reveal delay={120} className="site-container">
+          <StageViews />
         </Reveal>
       </section>
 

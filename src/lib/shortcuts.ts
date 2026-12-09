@@ -2,7 +2,7 @@
  * The editor's keyboard shortcuts, by work mode. One list drives the help window and the hint
  * bar under the stage, so what is shown is always what works. Implemented in useShortcuts.
  */
-export type WorkMode = "build" | "show";
+export type WorkMode = "build" | "show" | "cables";
 
 export interface Shortcut {
   keys: string;
@@ -22,17 +22,20 @@ export const STEPS: { id: Step; label: string; title: string; tip: string }[] = 
 ];
 
 /** The work mode behind a step (decides which keys work). */
-export function stepMode(step: Step): WorkMode {
-  return step === "stage" || step === "build" ? "build" : "show";
+export function stepMode(step: Step, cables: boolean): WorkMode {
+  if (step === "build") return cables ? "cables" : "build";
+  return step === "stage" ? "build" : "show";
 }
 
 export const MODES: { id: WorkMode; label: string; hint: string }[] = [
   { id: "build", label: "Build", hint: "Build the stage: decks, truss, lights, screens, sound" },
   { id: "show", label: "Light show", hint: "Program and play the light show: effects, presets, cues" },
+  { id: "cables", label: "Cables", hint: "Cable plan: power, DMX, audio, video, network" },
 ];
 
 export const GLOBAL_KEYS: Shortcut[] = [
   { keys: "Tab", label: "Next step: Stage → Build → Lights → Show", bar: true },
+  { keys: "V", label: "Next view: front → top → 3D", bar: true },
   { keys: "F", label: "Fit everything in view" },
   { keys: "N", label: "Work light on / off" },
   { keys: "⌘Z · ⌘⇧Z", label: "Undo · redo", bar: true },
@@ -54,6 +57,7 @@ export const MODE_KEYS: Record<WorkMode, Shortcut[]> = {
     { keys: "⇧L", label: "Lock / unlock the selected items" },
     { keys: "Alt + drag", label: "Free placement (no snapping, no gravity)" },
     { keys: "⇧ + drag (3D)", label: "Lift up / down" },
+    { keys: "Space + drag", label: "Pan the 2D view (or right mouse button)" },
   ],
   show: [
     { keys: "1 … 0", label: "Play the cue on that key", bar: true },
@@ -64,5 +68,10 @@ export const MODE_KEYS: Record<WorkMode, Shortcut[]> = {
     { keys: "S · C", label: "Strobe · chase", bar: true },
     { keys: "T · ⇧T", label: "Tap the tempo · follow my taps", bar: true },
     { keys: "P", label: "Live desk under the stage: lights, LED, sound" },
+  ],
+  cables: [
+    { keys: "Click · click", label: "Pick a cable type, then click two devices to connect them", bar: true },
+    { keys: "Esc", label: "End the cable chain", bar: true },
+    { keys: "Del", label: "Delete the selected cable", bar: true },
   ],
 };

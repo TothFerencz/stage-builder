@@ -5,7 +5,7 @@ import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import type { ViewRenderer } from "@/canvas3d/rendererRef";
+import type { ViewRenderer } from "@/canvas/rendererRef";
 import { INFRA } from "@/lib/cabling";
 import { CATALOG_BY_TYPE } from "@/lib/catalog";
 import { engine } from "@/lib/engine";

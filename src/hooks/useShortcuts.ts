@@ -1,15 +1,17 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { rendererRef } from "@/canvas3d/rendererRef";
+import { rendererRef } from "@/canvas/rendererRef";
 import { cueFlash, cueGo, keyLabel, recordCue } from "@/lib/cues";
 import { HOLD_MS } from "@/lib/hold";
 import { engine } from "@/lib/engine";
 import { tr } from "@/lib/i18n";
 import type { WorkMode } from "@/lib/shortcuts";
+import type { ViewMode } from "@/lib/types";
 import { canMove, markClean, saveProjectLocal, useStage } from "@/store/useStage";
 import { keyCapture } from "@/components/panels/CuePanel";
 
+const VIEWS: ViewMode[] = ["front", "top", "3d"];
 
 export interface ShortcutActions {
   notify: (msg: string) => void;
@@ -80,7 +82,7 @@ export function useShortcuts(actions: ShortcutActions) {
         } else if (a.mode === "build" && k === "d") {
           e.preventDefault();
           s.duplicateSelected();
-        } else if (k === "a") {
+        } else if (a.mode !== "cables" && k === "a") {
           e.preventDefault();
           s.selectAll();
         }
@@ -104,6 +106,10 @@ export function useShortcuts(actions: ShortcutActions) {
         }
         case "?":
           a.toggleHelp();
+          return;
+        case "v":
+          if (a.mode === "cables" || s.walk) return;
+          s.setView(VIEWS[(VIEWS.indexOf(s.view) + 1) % VIEWS.length]);
           return;
         case "f":
           rendererRef.current?.fitAll();
