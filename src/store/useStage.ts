@@ -215,7 +215,7 @@ export const useStage = create<StageState>()((set, get) => ({
   selectedCables: [],
   cableLayers: ["power", "dmx", "audio", "video", "network"],
   selected: [],
-  view: "front",
+  view: "3d",
   cameras: structuredClone(DEFAULT_CAMS),
   snap: true,
   fx: { ...DEFAULT_FX },

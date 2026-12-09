@@ -1,6 +1,6 @@
 "use client";
 
-import { Box, Footprints, MicVocal, Orbit, Users, Gauge, Lightbulb, LightbulbOff, Lock, LockOpen, LogOut, Maximize2, Square, Pencil, Check, SlidersHorizontal } from "lucide-react";
+import { Footprints, MicVocal, Orbit, Users, Gauge, Lightbulb, LightbulbOff, Lock, LockOpen, LogOut, Maximize2, Pencil, Check, SlidersHorizontal } from "lucide-react";
 import { useOutsideClose } from "../header/Menu";
 import { useEffect, useRef, useState } from "react";
 import type { Spawn, WalkKey } from "@/canvas3d/WalkControls";
@@ -11,9 +11,8 @@ import { KIT_BY_ID } from "@/lib/kits";
 import type { CamSpot, ItemType } from "@/lib/types";
 import { useStage } from "@/store/useStage";
 import ErrorBoundary from "../ErrorBoundary";
-import { Loading, lazyPart } from "../Loading";
+import { Loading } from "../Loading";
 
-const PlanView = lazyPart("Loading the cable plan…", () => import("../plan/PlanView"));
 import Inspector from "../panels/Inspector";
 import SelectionInfo from "../SelectionInfo";
 import { PRESET_DND_MIME } from "@/lib/lightPresets";
@@ -31,18 +30,7 @@ const CAMS: { id: CamSpot; label: string; title: string; icon: React.ReactNode }
 
 type Mount = (host: HTMLElement, onLost: () => void) => Promise<ViewRenderer & { destroy(): void }>;
 
-/**
- * Renderers are imported on demand: three.js is only downloaded and parsed when the
- * 3D view is opened, and PixiJS only for the 2D views. Keeps the idle JS heap smaller.
- */
-const mount2D: Mount = async (host, onLost) => {
-  const { StageRenderer } = await import("@/canvas/StageRenderer");
-  const r = new StageRenderer(host);
-  r.onLost = onLost;
-  void r.init();
-  return r;
-};
-
+/** Load Three.js only when the studio is opened. */
 const mount3D: Mount = async (host, onLost) => {
   const { Stage3D } = await import("@/canvas3d/Stage3D");
   return new Stage3D(host, onLost);
@@ -190,13 +178,6 @@ function WalkHud() {
   );
 }
 
-const VIEWS: { id: "front" | "top" | "3d"; label: string; title: string }[] = [
-  { id: "front", label: "Front", title: "Front view: heights, truss and beams" },
-  { id: "top", label: "Top", title: "Top view: floor plan" },
-  { id: "3d", label: "3D", title: "3D view: see the whole rig" },
-];
-
-/** View controls over the stage: front / top / 3D, work light, lock, fit, walk, cable runs. */
 const QUALITY: { id: QualitySetting; label: string }[] = [
   { id: "auto", label: "Auto" },
   { id: "minimal", label: "Min" },
@@ -225,7 +206,7 @@ function MenuRow({ icon, label, hint, on, onClick }: { icon: React.ReactNode; la
 }
 
 /** Everything about the view that is not the camera: one menu instead of a row of buttons. */
-function ViewMenu({ is3d }: { is3d: boolean }) {
+function ViewMenu() {
   const t = useT();
   const [open, setOpen] = useState(false);
   const ref = useOutsideClose(open, () => setOpen(false));
@@ -253,16 +234,14 @@ function ViewMenu({ is3d }: { is3d: boolean }) {
               setOpen(false);
             }}
           />
-          {is3d && (
-            <MenuRow
+          <MenuRow
               icon={<Footprints />}
               label={t("Walk on the stage")}
               onClick={() => {
                 s.setWalk(true);
                 setOpen(false);
               }}
-            />
-          )}
+          />
           <div className="mt-1 border-t border-white/[0.07] px-2.5 pb-1 pt-2">
             <div className="mb-1.5 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
               <Gauge className="h-3.5 w-3.5" />
@@ -292,26 +271,16 @@ function ViewMenu({ is3d }: { is3d: boolean }) {
 
 export function ViewTools() {
   const t = useT();
-  const view = useStage((s) => s.view);
   const walk = useStage((s) => s.walk);
   const consoleMode = useStage((s) => s.consoleMode);
   const spot = useStage((s) => s.camSpot);
-  if (walk || view === "plan") return null;
-  const is3d = view === "3d";
+  if (walk) return null;
   const seg = "flex h-8 shrink-0 rounded-lg border border-white/[0.1] bg-white/[0.04] p-0.5";
   const btn = (on: boolean) => cx("flex items-center gap-1 rounded-md px-2.5 text-xs font-semibold transition-colors [&>svg]:h-3.5 [&>svg]:w-3.5", on ? "bg-white/[0.16] text-white" : "text-zinc-400 hover:text-white");
   return (
     <div className="flex min-w-0 items-center gap-1.5">
-      <div data-tour="views" className={seg}>
-        {VIEWS.map((v) => (
-          <button key={v.id} type="button" onClick={() => useStage.getState().setView(v.id)} title={`${t(v.title)} (V)`} className={btn(view === v.id)}>
-            {v.id === "3d" ? <Box /> : <Square />}
-            {t(v.label)}
-          </button>
-        ))}
-      </div>
-      {is3d && !consoleMode && (
-        <div className={seg}>
+      {!consoleMode && (
+        <div data-tour="views" className={seg}>
           {CAMS.map((c) => (
             <button key={c.id} type="button" onClick={() => useStage.getState().setCamSpot(c.id)} title={t(c.title)} className={btn(spot === c.id)}>
               {c.icon}
@@ -320,14 +289,13 @@ export function ViewTools() {
           ))}
         </div>
       )}
-      {!consoleMode && <ViewMenu is3d={is3d} />}
+      {!consoleMode && <ViewMenu />}
     </div>
   );
 }
 
 export default function Viewport() {
   const t = useT();
-  const view = useStage((s) => s.view);
   const walk = useStage((s) => s.walk);
   const walkEdit = useStage((s) => s.walkEdit);
   const [dragOver, setDragOver] = useState<"item" | "preset" | null>(null);
@@ -342,7 +310,6 @@ export default function Viewport() {
   /** Lost several times in a row: the browser has probably blocked WebGL for the page. */
   const [blocked, setBlocked] = useState(false);
   const losses = useRef<number[]>([]);
-  const is3d = view === "3d";
 
   // lost GPU context: restart automatically after a short delay, but only twice a minute.
   // Chrome blocks WebGL for a page that keeps losing it, and endless restarts only make that worse.
@@ -353,7 +320,6 @@ export default function Viewport() {
     if (losses.current.length > 2) {
       setLost(false);
       setBlocked(true);
-      if (useStage.getState().view === "3d") useStage.getState().setView("front");
       return;
     }
     const t = setTimeout(() => {
@@ -402,14 +368,11 @@ export default function Viewport() {
       }}
     >
       <ErrorBoundary label="Stage view">
-        {view === "plan" ? (
-          <PlanView />
-        ) : (
-          <RendererHost key={`${is3d ? "3d" : "2d"}-${gen}`} label={is3d ? "Loading the 3D view…" : "Loading the stage…"} mount={is3d ? mount3D : mount2D} onLost={() => {
-              monitor.gpuLost();
-              setLost(true);
-            }}
-          />
+        {!blocked && (
+          <RendererHost key={gen} label="Loading the 3D view…" mount={mount3D} onLost={() => {
+            monitor.gpuLost();
+            setLost(true);
+          }} />
         )}
       </ErrorBoundary>
       {lost && (
@@ -432,16 +395,17 @@ export default function Viewport() {
       {blocked && (
         <div className="absolute inset-x-4 top-4 z-20 mx-auto max-w-lg rounded-xl border border-amber-400/40 bg-[#1b1c20]/95 p-4 text-[12.5px] leading-5 text-zinc-200 shadow-2xl">
           <div className="mb-1 font-semibold text-amber-300">{t("The 3D graphics keep crashing")}</div>
-          <p>{t("The browser has probably blocked 3D for this page. Quit the browser completely (⌘Q) and open it again – a page refresh is not enough. Set the 3D quality to Low or Minimal before opening 3D again. Until then the 2D views work.")}</p>
+          <p>{t("The browser has probably blocked 3D for this page. Quit the browser completely (⌘Q) and open it again – a page refresh is not enough. Try Low or Minimal quality in the View menu.")}</p>
           <button
             type="button"
             onClick={() => {
               setBlocked(false);
               losses.current = [];
+              setGen((g) => g + 1);
             }}
             className="mt-2 rounded-lg bg-brand-400 px-3 py-1 text-xs font-semibold text-zinc-950"
           >
-            {t("OK")}
+            {t("Restart now")}
           </button>
         </div>
       )}
