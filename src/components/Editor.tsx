@@ -3,7 +3,7 @@
 import { ArrowLeft, ArrowRight, Boxes, Cable, Flame, Hammer, MousePointerClick, PanelLeft, PanelRight, SlidersVertical, Sun, Tv, X } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { rendererRef } from "@/canvas/rendererRef";
+import { rendererRef } from "@/canvas3d/rendererRef";
 import { useShortcuts } from "@/hooks/useShortcuts";
 import { engine } from "@/lib/engine";
 import { tr, useT } from "@/lib/i18n";

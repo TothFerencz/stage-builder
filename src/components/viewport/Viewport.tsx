@@ -4,7 +4,7 @@ import { Box, Footprints, MicVocal, Orbit, Users, Gauge, Lightbulb, LightbulbOff
 import { useOutsideClose } from "../header/Menu";
 import { useEffect, useRef, useState } from "react";
 import type { Spawn, WalkKey } from "@/canvas3d/WalkControls";
-import { rendererRef, type ViewRenderer } from "@/canvas/rendererRef";
+import { rendererRef, type ViewRenderer } from "@/canvas3d/rendererRef";
 import { monitor, type QualitySetting } from "@/lib/monitor";
 import { useT } from "@/lib/i18n";
 import { KIT_BY_ID } from "@/lib/kits";
